@@ -1351,6 +1351,11 @@ stack (Rails/Node/Python/Go/generic) and writes a config with all components on 
 file is present), only runs inside a git repo, and writes <code>.claude/harness.json</code> alone — never
 committed <code>settings.json</code>. No component toggle (it runs before config exists); opt out with the
 <code>HARNESS_NO_AUTOBOOTSTRAP=1</code> environment variable. Configure deliberately instead with <code>/harness:init</code>.</p>
+<p>In every git repo, every session, it also adds the gates' session-local markers (see
+<a href="../configuration/#session-local-markers-written-as-you-work">configuration.md</a>) to the repo's
+<code>.git/info/exclude</code>, once each. An untracked marker would make a tool that needs a clean tree, such
+as <code>gh signoff</code>, fail after a green CI run. The exclude file is local to the clone, so nothing
+committed changes; <code>HARNESS_NO_AUTOBOOTSTRAP=1</code> doesn't skip this step.</p>
 <h3 id="sessionstart-banner-session_banner">SessionStart banner (<code>session_banner</code>)<a class="headerlink" href="#sessionstart-banner-session_banner" title="Permanent link">&para;</a></h3>
 <p>Prints an environment-verified status line at the start of every session — the active config home's
 global ruleset, the harness config + stack, and your BYO agent count. Its whole point is to report

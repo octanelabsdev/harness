@@ -1249,7 +1249,10 @@ object into <code>stacks/yourstack.json</code> and pass <code>--stack stacks/you
 <p><code>.claude/harness.json</code> is meant to be <strong>committed</strong> so your whole team shares the same stack profile
 and component choices. It contains no secrets and no machine paths — only your project's conventions.</p>
 <h2 id="session-local-markers-written-as-you-work">Session-local markers (written as you work)<a class="headerlink" href="#session-local-markers-written-as-you-work" title="Permanent link">&para;</a></h2>
-<p>The gates read/write small marker files under <code>.claude/</code> (all gitignored):
+<p>The gates read and write small marker files under <code>.claude/</code>. The SessionStart hook keeps them out
+of <code>git status</code> by adding them to the clone's local <code>.git/info/exclude</code>, so they never block a
+clean-tree check. To share one with the team (for example <code>.pipeline-block</code>), commit it with
+<code>git add -f</code>; a committed marker stays tracked.
 - <code>.claude/current-story.yaml</code> — the DoR-passing story YAML the pipeline gate lints (dor_lint exit 0 = pass; the verdict is computed, not a stamp).
 - <code>.claude/.small-fix</code> — declares independent small work that bypasses the pipeline gate.
 - <code>.claude/.pipeline-block</code> — promotes the pipeline gate from warn to <strong>block</strong> for this repo.
