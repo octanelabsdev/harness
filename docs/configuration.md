@@ -168,7 +168,10 @@ and component choices. It contains no secrets and no machine paths — only your
 
 ## Session-local markers (written as you work)
 
-The gates read/write small marker files under `.claude/` (all gitignored):
+The gates read and write small marker files under `.claude/`. The SessionStart hook keeps them out
+of `git status` by adding them to the clone's local `.git/info/exclude`, so they never block a
+clean-tree check. To share one with the team (for example `.pipeline-block`), commit it with
+`git add -f`; a committed marker stays tracked.
 - `.claude/current-story.yaml` — the DoR-passing story YAML the pipeline gate lints (dor_lint exit 0 = pass; the verdict is computed, not a stamp).
 - `.claude/.small-fix` — declares independent small work that bypasses the pipeline gate.
 - `.claude/.pipeline-block` — promotes the pipeline gate from warn to **block** for this repo.

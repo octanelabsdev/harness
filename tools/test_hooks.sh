@@ -633,6 +633,26 @@ jq -e '(.systemMessage | test("AUTO-BOOTSTRAP")) and (.hookSpecificOutput.additi
 [ -f "$R/.claude/harness.json" ] && ok "bootstrap wrote .claude/harness.json" || no "bootstrap wrote no config"
 OUT="$(CLAUDE_PROJECT_DIR="$R" env -u HARNESS_NO_AUTOBOOTSTRAP bash "$HOOKS/harness_bootstrap.sh")"
 [ -z "$OUT" ] && ok "bootstrap is silent once a config exists" || no "bootstrap spoke over an existing config: $OUT"
+mkdir -p "$R/.claude/.review"
+for f in current-story.yaml .small-fix .pipeline-block .verification-warn .review/current.json; do : > "$R/.claude/$f"; done
+st="$(git -C "$R" status --porcelain --untracked-files=all)"
+grep -qE 'current-story|small-fix|pipeline-block|verification-warn|\.review/' <<< "$st" && no "markers still show in git status: $st" ||
+  ok "session markers don't show in git status, so a clean-tree check (gh-signoff) passes"
+grep -q '.claude/harness.json' <<< "$st" && ok "harness.json still shows, so it can be committed" || no "harness.json hidden from git status"
+ex="$R/.git/info/exclude"
+[ "$(grep -cxF '/.claude/current-story.yaml' "$ex")" = 1 ] && [ "$(grep -cxF '# harness session markers' "$ex")" = 1 ] &&
+  ok "running again adds nothing twice to .git/info/exclude" || no "exclude lines duplicated: $(cat "$ex")"
+git -C "$R" add -f .claude/.pipeline-block && git -C "$R" commit -qm "share block" && printf 'x\n' > "$R/.claude/.pipeline-block"
+grep -q 'pipeline-block' <<< "$(git -C "$R" status --porcelain)" && ok "a marker a team committed stays tracked" || no "committed marker's change hidden"
+R2="$(mkrepo '{}')"
+CLAUDE_PROJECT_DIR="$R2" HARNESS_NO_AUTOBOOTSTRAP=1 bash "$HOOKS/harness_bootstrap.sh" > /dev/null
+grep -qxF '/.claude/.small-fix' "$R2/.git/info/exclude" && [ -f "$R2/.claude/harness.json" ] &&
+  ok "HARNESS_NO_AUTOBOOTSTRAP=1 still keeps markers out of git status" || no "opt-out skipped the excludes"
+git -C "$R2" commit -q --allow-empty -m init; WT2="${R2}-wt"; git -C "$R2" worktree add -q "$WT2" 2>/dev/null
+CLAUDE_PROJECT_DIR="$WT2" bash "$HOOKS/harness_bootstrap.sh" > /dev/null; mkdir -p "$WT2/.claude"; : > "$WT2/.claude/.small-fix"
+grep -q 'small-fix' <<< "$(git -C "$WT2" status --porcelain --untracked-files=all)" && no "marker shows in a worktree" ||
+  ok "in a worktree, the excludes go to the shared git dir and hide the markers"
+git -C "$R2" worktree remove --force "$WT2" 2>/dev/null; rm -rf "$WT2" "$R2"
 rm -rf "$R"
 
 # ---- context_warning (UserPromptSubmit) ----

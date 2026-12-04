@@ -15,6 +15,12 @@ file is present), only runs inside a git repo, and writes `.claude/harness.json`
 committed `settings.json`. No component toggle (it runs before config exists); opt out with the
 `HARNESS_NO_AUTOBOOTSTRAP=1` environment variable. Configure deliberately instead with `/harness:init`.
 
+In every git repo, every session, it also adds the gates' session-local markers (see
+[configuration.md](configuration.md#session-local-markers-written-as-you-work)) to the repo's
+`.git/info/exclude`, once each. An untracked marker would make a tool that needs a clean tree, such
+as `gh signoff`, fail after a green CI run. The exclude file is local to the clone, so nothing
+committed changes; `HARNESS_NO_AUTOBOOTSTRAP=1` doesn't skip this step.
+
 ### SessionStart banner (`session_banner`)
 Prints an environment-verified status line at the start of every session — the active config home's
 global ruleset, the harness config + stack, and your BYO agent count. Its whole point is to report

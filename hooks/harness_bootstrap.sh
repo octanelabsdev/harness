@@ -8,14 +8,27 @@
 # harness works the moment the plugin is installed. It NEVER clobbers an existing config, only runs
 # inside a git repo, writes harness.json alone (never committed settings), and can be opted out with
 # HARNESS_NO_AUTOBOOTSTRAP=1.
+#
+# In every git repo it also keeps the gates' session-local markers out of `git status`, through the
+# repo's local .git/info/exclude: an untracked marker makes tools that need a clean tree (gh-signoff)
+# fail. Nothing committed changes, and a marker a team has committed stays tracked.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
 . "$HERE/../lib/harness_detect.sh"
 
-[ "${HARNESS_NO_AUTOBOOTSTRAP:-}" = "1" ] && exit 0
-
 repo="$(harness_repo)"
 git -C "$repo" rev-parse --show-toplevel >/dev/null 2>&1 || exit 0   # non-repo -> leave inert
+
+exclude="$(git -C "$repo" rev-parse --path-format=absolute --git-path info/exclude 2>/dev/null)"
+if [ -n "$exclude" ] && mkdir -p "$(dirname "$exclude")" 2>/dev/null; then
+  for m in /.claude/current-story.yaml /.claude/.small-fix /.claude/.pipeline-block /.claude/.verification-warn /.claude/.review/; do
+    grep -qxF "$m" "$exclude" 2>/dev/null && continue
+    grep -qxF '# harness session markers' "$exclude" 2>/dev/null || printf '\n# harness session markers\n' >> "$exclude" 2>/dev/null
+    printf '%s\n' "$m" >> "$exclude" 2>/dev/null
+  done
+fi
+
+[ "${HARNESS_NO_AUTOBOOTSTRAP:-}" = "1" ] && exit 0
 [ -f "$repo/.claude/harness.json" ] && exit 0                        # already configured -> never clobber
 
 stack="$(harness_detect_stack "$repo")"
