@@ -11,7 +11,7 @@ memory. This is the **deeper-references** shelf — distinct from any framework'
 project's facts.
 
 ## The reader
-`${CLAUDE_PLUGIN_ROOT}/tools/tome.sh` (EPUB = zip; text is de-tagged on the way out):
+`${CLAUDE_PLUGIN_ROOT}/tools/tome.sh` reads EPUBs (de-tagged) and PDFs (via `pdftotext`, from poppler):
 ```
 tome.sh list                      # every book across the configured shelves
 tome.sh find <name>               # locate a book by fuzzy name
@@ -19,7 +19,10 @@ tome.sh toc <book>                # clean table of contents
 tome.sh search <book> <regex>     # grep the book, with context
 tome.sh chapter <book> <toc-text> # print the section whose TOC entry matches
 ```
-`<book>` is a fuzzy fragment (first match wins); quote multi-word names.
+`<book>` is a fuzzy fragment (first match wins); quote multi-word names. For a PDF, `search` prefixes
+each hit with its PDF page index (`p.N:`) and `chapter` prints the first matching page outside the
+contents plus the two after it; cite the book's printed page number when you quote. Exit 4 means
+`pdftotext` is missing (`brew install poppler`).
 
 ## Where the books come from (BYO — never shipped)
 Books are **your own copies** — nothing is bundled or committed (they're copyrighted; only the reader

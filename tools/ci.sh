@@ -20,6 +20,7 @@ run "fleet re-pin behavior" bash tools/test_fleet_repin.sh
 run "update behavior"     bash tools/test_update.sh
 run "release behavior"    bash tools/test_release.sh
 run "docs check behavior" bash tools/test_check_docs.sh
+run "bookshelf reader"    bash tools/test_tome.sh
 run "docs updated"         bash tools/check_docs.sh
 run "self doctor"          bash tools/harness_doctor.sh
 

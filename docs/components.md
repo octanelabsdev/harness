@@ -247,12 +247,16 @@ requirement — point the operations at whatever tracker MCP your project uses, 
 against a file-backed backlog (`stories/` + `.claude/current-story.yaml`) with no tracker at all.
 
 ### `bookshelf`
-Reads your own reference books (EPUBs) in place via `${CLAUDE_PLUGIN_ROOT}/tools/tome.sh`, so a
+Reads your own reference books (EPUBs and PDFs) in place via `${CLAUDE_PLUGIN_ROOT}/tools/tome.sh`, so a
 design/idiom/convention call can be grounded in — and quote — a primary source instead of memory.
 Books are **BYO and never shipped** (copyright); point the reader at your shelf with `TOMES_DIR`
 (the installer's user step can set it). **Fails gracefully when no shelf exists:** if `TOMES_DIR` is
 unset and the fallback shelves are empty, or a book isn't found, the skill says so and falls back to
 live docs or an explicit "unverified" label — it never blocks and never invents a book's contents.
+PDFs are read through `pdftotext` (poppler, `brew install poppler`); without it the reader exits 4 with
+that hint. A PDF has no machine-readable contents here, so `toc` prints the printed contents page's
+dot-leader lines, `search` tags each hit with its PDF page (`p.N:`), and `chapter` prints the first
+matching page outside the contents plus the next two.
 Agents can invoke this skill too (see [agents.md](agents.md) → the bookshelf directive).
 
 ### `blind-review`

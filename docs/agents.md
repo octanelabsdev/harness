@@ -129,12 +129,12 @@ mechanisms — both wired by the installer, neither hard-coded to a `$HOME` path
      block lists the libraries (rails → rails/turbo/stimulus/kamal). These are a **machine-level,
      one-time download**: the installer checks `~/.config/rails-mcp/resources/` and nudges you to run
      `rails-mcp-server-download-resources <lib>` for any missing ones (or `--mcp-download` to fetch them).
-   - **The EPUB bookshelf** — the `bookshelf` skill (`${CLAUDE_PLUGIN_ROOT}/tools/tome.sh`) reads your
+   - **The bookshelf** (EPUBs and PDFs) — the `bookshelf` skill (`${CLAUDE_PLUGIN_ROOT}/tools/tome.sh`) reads your
      own reference books (never shipped — copyright). Point it at your shelf with **`TOMES_DIR`**, set
      once per machine/profile in your config home's `env` block (the installer's user step can write it).
      Agents quote the source line they rely on.
 
-> These are *distinct*: the MCP server + guides cover the framework's current surface; the EPUB shelf
+> These are *distinct*: the MCP server + guides cover the framework's current surface; the bookshelf
 > covers deeper design/idiom references. Both are optional and BYO-populated.
 
 ### Pointing an agent at the bookshelf
