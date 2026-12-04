@@ -142,3 +142,51 @@ harness_record_pass() { # harness_record_pass <repo> <tree> <test_command>
   [ -n "$2" ] && printf '%s\t%s\n' "$2" "$3" >> "$f" 2>/dev/null
   return 0
 }
+
+# Commands that run tests: the resolved test_command, the stack preset's test_runners, and any the repo
+# lists in its own stack.test_runners. The preset is read by name, so a harness.json written before
+# test_runners existed still gets them.
+harness_test_runners() { # harness_test_runners <repo>
+  local root name preset
+  root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+  declare -F harness_resolve_test_command >/dev/null || . "$root/lib/harness_detect.sh"
+  name="$(hcfg '.stack.name' '')"
+  preset="$root/stacks/$name.json"
+  {
+    harness_resolve_test_command "$1" "$(hcfg '.stack.test_command' '')" "$name"; echo
+    [ -n "$name" ] && [ -f "$preset" ] && jq -r '.test_runners[]? // empty' "$preset" 2>/dev/null
+    harness_cfg_json | jq -r '.stack.test_runners[]? // empty' 2>/dev/null
+  } | awk 'NF && !seen[$0]++'
+}
+
+# The command a test run boils down to: the commit gate's run_tests.sh rewrite unwrapped, then a leading
+# cd, VAR=value assignments, caffeinate/time and a hand-typed run_tests.sh dropped.
+harness_test_core() { # harness_test_core <command>
+  local c="$1" q="'" re="^\(cd '[^']*' && bash '[^']*/tools/run_tests\.sh' --timeout [0-9]+ --wait [0-9]+ -- '(.*)'\)$"
+  if [[ "$c" =~ $re ]]; then c="${BASH_REMATCH[1]}"; c="${c//"'\\''"/"'"}"; fi
+  printf '%s' "$c" | sed -E \
+    -e 's/^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)[[:space:]]*//' \
+    -e "s/^([A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|$q[^$q]*$q|[^[:space:]]*)[[:space:]]+)*//" \
+    -e 's/^(caffeinate([[:space:]]+-[a-zA-Z]+)*|time)[[:space:]]+//' \
+    -e 's/^(bash[[:space:]]+)?[^[:space:]]*tools\/run_tests\.sh([[:space:]]+--[a-z-]+([[:space:]]+[^[:space:]-][^[:space:]]*)?)*[[:space:]]+--[[:space:]]+//'
+}
+
+# Echoes the runner a command starts with, if any. A runner matches as whole words: `pytest` is not
+# `pytest-watch`, and `bin/rails test` is not `bin/rails test:system`.
+harness_test_runner_of() { # harness_test_runner_of <repo> <command>
+  local core r
+  core="$(harness_test_core "$2")"
+  while IFS= read -r r; do
+    [ -n "$r" ] || continue
+    case "$core" in "$r"|"$r "*|"$r;"*|"$r|"*|"$r&"*|"$r>"*|"$r<"*) printf '%s' "$r"; return 0 ;; esac
+  done < <(harness_test_runners "$1")
+  return 1
+}
+
+# A test run whose exit code something after it replaces: `; echo $?`, `|| true`, `| tail`.
+harness_test_masked() { # harness_test_masked <command> <runner>
+  local rest
+  rest="$(harness_test_core "$1")"; rest="${rest#"$2"}"
+  rest="$(printf '%s' "$rest" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
+  [[ "$rest" == *'|'* || "$rest" == *';'* ]]
+}

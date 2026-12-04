@@ -123,21 +123,32 @@ A pass is recorded three ways:
 
 - **The agent runs `test_command` as a command of its own and it exits 0.** A leading `cd`,
   `caffeinate`/`time`, `tools/run_tests.sh … --` and trailing redirects are fine (`bin/ci > $TMPDIR/ci.log 2>&1`).
-  A pipe or `; echo "EXIT=$?"` hides the exit code, so those runs don't count. Background and
-  interrupted runs don't count either.
+  A pipe or `; echo "EXIT=$?"` hides the exit code, so those runs are denied (below). Background and
+  interrupted runs don't count.
 - **The verification gate's green run at Stop.** A commit right after a green Stop doesn't rerun the
   suite. The Stop gate itself still runs the suite every time.
 - **The gate runs it.** With no pass for the tree, the gate runs `test_command` itself, through
   `tools/run_tests.sh` with the same timeout and lock settings as the verification gate. It allows on
   green and records the pass. On red it denies and shows the last 40 lines of output.
 
-An agent's plain `test_command` run (including a background run) is rewritten to go through
-`tools/run_tests.sh`, with the configured `test_timeout_sec` and `test_lock_wait_sec`. Every suite then
-takes the same repo-wide lock as the gates and waits for any other suite instead of overlapping it. The original
-command, including its `cd` and redirects, runs unchanged inside the runner. The rewrite uses
-PreToolUse `updatedInput`, so permission rules are checked against the rewritten command: an allow
-rule for plain `bin/ci` won't cover it. Commands that already call `run_tests.sh`, and compound
-commands such as `bin/ci; echo …`, aren't rewritten.
+An agent's test run (including a background run) is rewritten to go through `tools/run_tests.sh`,
+with the configured `test_timeout_sec` and `test_lock_wait_sec`. A test run is `test_command` or a
+command that starts with one of the stack's `test_runners` (see [configuration.md](configuration.md)),
+so a narrow run such as `rspec spec/a_spec.rb` or `pytest tests/x` counts. Only a `test_command` run
+can record a pass. Every suite then takes the same repo-wide lock as the gates and waits for any other
+suite instead of overlapping it. The original command, including its `cd` and redirects, runs unchanged
+inside the runner. The rewrite uses PreToolUse `updatedInput`, so permission rules are checked against
+the rewritten command: an allow rule for plain `bin/ci` won't cover it. Commands that already call
+`run_tests.sh` aren't rewritten, and a test run chained into a commit is gated as a commit.
+
+`run_tests.sh` records every run it starts in the git dir's `harness-test-result`: the exit code, the
+time and the command. The [guardrails gate](#guardrails-gate-guardrails_gate-pretooluse-hook) reads it
+to tell a red run from a green one, however the agent started it.
+
+**A test run that hides its exit code is denied.** A step after the runner joined by `;`, `|` or `||`
+(`bin/ci; echo "exit=$?"`, `pytest | tail`, `rspec || true`) replaces the runner's exit code, so a red
+run looks green. The deny shows the plain form: `bin/ci > log 2>&1`, with `run_in_background` for a
+long suite, then read the log. With `.claude/.verification-warn` this is a warning instead.
 
 In auto mode, Claude Code refuses to rule on a call whose input a hook changed and asks the agent to
 send it again. The agent then sends the rewritten command itself. That costs one extra round trip,
@@ -194,6 +205,26 @@ the repo: `~`, `$HOME`, `$TMPDIR`, variables set earlier in the same command, an
 are resolved. Anything else (`sed -i`, `cp`, an unset variable, a relative path with no `cd`, a
 heredoc fed to anything but `cat` or `tee`) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.
+
+**A command that reaches a remote environment waits too.** Until the skill is loaded, a Bash command
+such as `kamal app exec`, `kamal deploy`, `fly ssh`, `heroku run`, `cap production deploy`,
+`terraform apply` or `kubectl exec` is **denied** with "Load harness:guardrails, then read
+RUNTIME.md." These commands have their own count of three denies. Read-only subcommands (`kamal app
+logs`, `fly status`, `kubectl get`, `terraform plan`) aren't gated, and neither is a command name that
+only appears in quotes. A repo adds its own patterns or drops the defaults in `guardrails_gate` (see
+[configuration.md](configuration.md)).
+
+**A red test run fires DEBUG.** `tools/run_tests.sh` records the exit code of every test run the
+[commit gate](#commit-gate-commit_gate-pretooluseposttooluse-hook) routes through it, background and
+redirected runs included. After a red run (or a timeout), the agent's next tool call carries a
+reminder: read `DEBUG.md`, start from the run's output (the redirect target the agent wrote, else
+`.git/harness-test-run.log`), and don't rerun unchanged. Until `DEBUG.md` is read (Read tool or a
+shell command such as `cat`), a test run (`test_command` or a stack `test_runners` command) is
+**denied**, up to three times per red run. Reading logs and code is never refused. A red run from
+before the context's first tool call doesn't count, and compaction re-arms a pending one. This needs
+the commit gate on and a `test_command`; without them no run is recorded, and `/harness:doctor` says
+so. Text the agent writes without calling a tool can't be gated, so a guess in chat only meets
+the reminder at the next tool call.
 
 Why it exists: in harness-bench runs, a third of agents never loaded guardrails despite the
 SessionStart nudge. They edited through `sed -i` and heredocs, where no file-tool hook fires, and

@@ -11,6 +11,7 @@
 # It always runs the suite: a result is never reused, so a pass always comes from a real run.
 #
 # Exit: 0 green · 1 red · 2 usage/config error · 3 busy (lock wait exceeded, NOT run) · 4 timed out.
+# Every run that started records "<exit code>\t<epoch>\t<command>" in the git dir's harness-test-result.
 # A hand-run suite takes the same lock: tools/run_tests.sh -- bin/ci
 set -uo pipefail
 
@@ -43,6 +44,7 @@ common="$(abs_dir "$(git rev-parse --git-common-dir 2>/dev/null)")" \
 lock="$common/harness-test.lock"
 reap="$common/harness-test.lock.reap"
 log="$gitdir/harness-test-run.log"
+result="$gitdir/harness-test-result"
 
 mtime_sec() { # GNU first: BSD rejects -c with no stdout; GNU would read `-f %m` as a file named "%m".
   stat -c %Y "$1" 2>/dev/null || stat -f %m "$1" 2>/dev/null
@@ -143,11 +145,17 @@ printf '%s\n' "$owned" > "$lock/owner"
 if [ -n "$own_group" ]; then bash -c "$cmd" >"$log" 2>&1 & else bash -c "$cmd" & fi
 child=$!
 set +m
+record_result() { # record_result <exit code>
+  printf '%s\t%s\t%s\n' "$1" "$(date +%s)" "$(printf '%s' "$cmd" | tr '\n\t' '  ')" > "$result.$$" 2>/dev/null &&
+    mv -f "$result.$$" "$result" 2>/dev/null
+  return 0
+}
 show_log() { [ -n "$own_group" ] && tail -n 200 "$log" 2>/dev/null; return 0; }
 run_deadline_sec=$(( $(date +%s) + timeout_sec ))
 while kill -0 "$child" 2>/dev/null; do
   if [ "$(date +%s)" -ge "$run_deadline_sec" ]; then
     stop_suite
+    record_result 4
     show_log
     echo "run_tests: TIMEOUT — '$cmd' exceeded ${timeout_sec}s and was killed" >&2
     exit 4
@@ -155,6 +163,7 @@ while kill -0 "$child" 2>/dev/null; do
   sleep 0.2
 done
 wait "$child"; rc=$?; child=""
+record_result "$rc"
 # Copied while the lock is still held, so another run can't overwrite the log first.
 [ -n "$log_copy" ] && [ -n "$own_group" ] && cp "$log" "$log_copy" 2>/dev/null
 show_log

@@ -8,6 +8,9 @@
 # straight through a single deny in 4 of 29 bench runs), but at most three times per context, so an
 # agent that can't load it isn't stuck.
 #
+# Commands that reach a remote environment (kamal deploy, kubectl exec...) wait for the skill too, and a
+# red test run fires DEBUG (see below).
+#
 # Defaults ON; set components.guardrails_gate to false in .claude/harness.json to turn it off.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
@@ -37,6 +40,34 @@ bash_writes() {
   local cmd; cmd=$(blank_quotes "$1")
   printf '%s' "$cmd" | grep -qE '(^|[;&|(]|\n)[[:space:]]*(sudo[[:space:]]+)?tee[[:space:]]' && return 0
   printf '%s' "$cmd" | sed -E 's#[0-9]*>+[[:space:]]*(/dev/null|&[0-9])##g' | grep -qE '>' && return 0
+  return 1
+}
+
+# Commands that run code on, or change, a remote environment, by name: each pattern follows the tool and
+# its options. Read-only subcommands (`kamal app logs`, `kubectl get`, `terraform plan`) don't match.
+# A repo adds its own patterns in guardrails_gate.prod_commands and drops these with prod_defaults: false.
+PROD_DEFAULTS=(
+  'kamal OPTS (app (exec|boot|start|stop|remove|maintenance|live)|console|shell|dbc|rails|deploy|redeploy|rollback|remove|setup|env push|secrets|lock release|prune|accessory (exec|boot|reboot|restart|remove|start|stop))'
+  '(fly|flyctl) OPTS (ssh|console|deploy|(postgres|pg) connect|secrets (set|unset|import)|machine (exec|destroy|stop|restart)|scale|(apps|volumes) destroy)'
+  'heroku OPTS (run|pg:psql|pg:reset|pg:push|releases:rollback|config:(set|unset|add)|ps:(restart|scale)|apps:destroy|maintenance:on)'
+  'cap [^[:space:]]+ (deploy|deploy:[^[:space:]]+|rollback)'
+  '(terraform|tofu) OPTS (apply|destroy|import|taint|untaint|state (rm|mv|push))'
+  'kubectl OPTS (exec|apply|delete|rollout|patch|edit|scale|replace|drain)'
+)
+# prod_command <command> -> echoes the first matching command segment
+prod_command() {
+  local opts='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
+  local lead='^[[:space:]]*(sudo[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((bundle|bundler)[[:space:]]+exec[[:space:]]+|npx[[:space:]]+|bunx[[:space:]]+)?([^[:space:]]*/)?'
+  local p pats=() seg
+  [ "$(hcfg '.guardrails_gate.prod_defaults' 'true')" = false ] || pats=("${PROD_DEFAULTS[@]}")
+  while IFS= read -r p; do [ -n "$p" ] && pats+=("$p"); done < <(harness_cfg_json | jq -r '.guardrails_gate.prod_commands[]? // empty' 2>/dev/null)
+  [ "${#pats[@]}" -gt 0 ] || return 1
+  while IFS= read -r seg; do
+    for p in "${pats[@]}"; do
+      p="${p// OPTS /@}"; p="${p// /[[:space:]]+}"; p="${p//@/$opts[[:space:]]+}"
+      printf '%s' "$seg" | grep -qE "$lead($p)([[:space:]]|\$)" && { printf '%s' "$seg" | sed -E 's/^[[:space:]]+//'; return 0; }
+    done
+  done < <(blank_quotes "$1" | tr ';&|()`' '\n\n\n\n\n\n'; echo)
   return 1
 }
 
@@ -150,8 +181,45 @@ mark="$marks/$(field .session_id | tr -cd 'A-Za-z0-9_-')-$(field .agent_id | tr 
 
 # Compaction drops the loaded skill from context, so the main context has to load it again.
 if [ "$(field .hook_event_name)" = SessionStart ]; then
-  rm -f "$mark" "$mark.bash" "$mark.loaded" 2>/dev/null
+  rm -f "$mark" "$mark.bash" "$mark.loaded" "$mark.debug" "$mark.reminded" "$mark.rerun" 2>/dev/null
   exit 0
+fi
+
+# A red test run fires DEBUG. run_tests.sh records every run's exit code (commit_gate routes test runs
+# through it), so a run the agent backgrounded or redirected is seen too. Until DEBUG.md is read, the
+# next tool call carries a reminder and test reruns are denied, at most three times per red run. A red
+# run from before this context's first tool call is someone else's and doesn't count.
+note=""; red_at=""
+trap '[ -n "$note" ] && printf "%s" "$red_at" > "$mark.reminded" 2>/dev/null &&
+  jq -n --arg c "$note" "{hookSpecificOutput:{hookEventName:\"PreToolUse\",additionalContext:\$c}}"' EXIT
+now=$(date +%s)
+[ -s "$mark.since" ] || printf '%s' "$now" > "$mark.since" 2>/dev/null
+case "$tool" in
+  Read) [[ "$(field .tool_input.file_path)" =~ guardrails/(references/)?DEBUG\.md$ ]] && printf '%s' "$now" > "$mark.debug" ;;
+  Bash) [[ "$(field .tool_input.command)" =~ guardrails/(references/)?DEBUG\.md ]] && printf '%s' "$now" > "$mark.debug" ;;
+esac
+num() { local v; v=$(cat "$1" 2>/dev/null); [[ "$v" =~ ^[0-9]+$ ]] && printf '%s' "$v" || printf 0; }
+cwd=$(field .cwd)
+gitdir=$(git -C "${cwd:-$repo}" rev-parse --path-format=absolute --git-dir 2>/dev/null)
+if [ -n "$gitdir" ] && IFS=$'\t' read -r red_rc red_at red_cmd 2>/dev/null < "$gitdir/harness-test-result" &&
+   [[ "$red_rc" =~ ^[0-9]+$ && "$red_at" =~ ^[0-9]+$ ]] && [ "$red_rc" != 0 ] &&
+   [ "$red_at" -ge "$(num "$mark.since")" ] && [ "$red_at" -gt "$(num "$mark.debug")" ]; then
+  log=$(harness_test_core "$red_cmd" | grep -oE '(&>>?|[0-9]*>>?)[[:space:]]*[^&[:space:];|<>][^[:space:];&|<>]*' | head -n 1 |
+        sed -E 's/^(&>>?|[0-9]*>>?)[[:space:]]*//')
+  log=${log:-$gitdir/harness-test-run.log}
+  debug_md="$(cd "$HERE/../skills/guardrails/references" 2>/dev/null && pwd)/DEBUG.md"
+  msg="DEBUG FIRED: the last test run exited $red_rc (\`$red_cmd\`). Before naming a cause or rerunning, read $debug_md and follow it: D3 wants a CAUSE line from evidence, so start with the run's output in $log; D5 forbids an unchanged rerun. Test runs are refused until DEBUG.md is read."
+  if [ "$tool" = Bash ] && harness_test_runner_of "$repo" "$(field .tool_input.command)" > /dev/null; then
+    read -r b_at b_n 2>/dev/null < "$mark.rerun"
+    [ "${b_at:-}" = "$red_at" ] && [[ "${b_n:-}" =~ ^[0-9]+$ ]] || b_n=0
+    if [ "$b_n" -lt 3 ]; then
+      printf '%s %s\n' "$red_at" "$((b_n + 1))" > "$mark.rerun" 2>/dev/null
+      printf '%s' "$red_at" > "$mark.reminded" 2>/dev/null
+      jq -n --arg r "$msg (deny $((b_n + 1)) of 3)" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+      exit 0
+    fi
+  fi
+  [ "$(cat "$mark.reminded" 2>/dev/null)" = "$red_at" ] || note="$msg"
 fi
 
 # The gate sees the Skill call itself, because headless runs (--no-session-persistence) have no transcript.
@@ -168,10 +236,11 @@ case "$tool" in
     budget="$mark" ;;
   Bash)
     cmd=$(field .tool_input.command)
+    if prod=$(prod_command "$cmd"); then budget="$mark.prod"; else
     bash_writes "$cmd" || exit 0
     bash_writes_outside_repo_only "$cmd" && exit 0
     # Its own budget, so false denies on writes it can't resolve never use up the file-edit denies.
-    budget="$mark.bash" ;;
+    budget="$mark.bash"; fi ;;
   *) exit 0 ;;
 esac
 
@@ -195,8 +264,14 @@ denies=0; [ -f "$budget" ] && denies=$(wc -c < "$budget" | tr -d ' ')
 printf x >> "$budget" 2>/dev/null || exit 0
 n=$((denies + 1))
 hint=""
-[ "$tool" = Bash ] && hint=" Writing a note outside the repo? Use the Write or Edit tool with an absolute path; edits outside the repo are not gated."
+[ "$budget" = "$mark.bash" ] && hint=" Writing a note outside the repo? Use the Write or Edit tool with an absolute path; edits outside the repo are not gated."
 
+[ -n "$note" ] && { hint="$hint $note"; printf '%s' "$red_at" > "$mark.reminded" 2>/dev/null; note=""; }
+if [ "$budget" = "$mark.prod" ]; then
+  jq -n --arg n "$n" --arg c "$prod" --arg hint "$hint" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",
+    permissionDecisionReason:("PROD COMMAND (deny \($n) of 3): `\($c)` reaches a remote environment and the guardrails skill is not loaded. Load harness:guardrails, then read RUNTIME.md." + $hint)}}'
+  exit 0
+fi
 jq -n --arg n "$n" --arg hint "$hint" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",
   permissionDecisionReason:("GUARDRAILS FIRST (deny \($n) of 3): the guardrails skill is not loaded, so this edit is refused. Retrying the edit will be refused again. Invoke the harness:guardrails skill, read references/CODE.md, and run its before-the-first-edit items (C0: trace a user-visible change from its entrypoint), then retry this edit." + $hint)}}'
 exit 0

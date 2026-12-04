@@ -87,6 +87,7 @@ fresh healthy; user_rails; install >/dev/null
 out="$(tool harness_doctor.sh)"
 has "$out" "user-scope 'rails' MCP server configured" "doctor: user-scope server found"
 has "$out" "project registered in" "doctor: projects.yml registration found"
+has "$out" "red test runs fire DEBUG: bin/rails test, bin/ci" "doctor: a rails install says red test runs fire DEBUG, listing the preset runners"
 has "$(tool harness_status.sh)" "MCP (user scope):  rails  (configured)" "status: user-scope server shown"
 
 fresh unwired; install >/dev/null; rm -f "$(PFILE)"
@@ -100,6 +101,7 @@ printf '{"components":{},"stack":{"name":"rails","mcp":{"rails":{"command":"bund
 printf '{"mcpServers":{"rails":{"command":"bundle","args":["exec","rails-mcp-server","--mode","stdio"]}}}\n' > "$APP/.mcp.json"
 out="$(tool harness_doctor.sh)"
 has "$out" ".mcp.json runs rails-mcp-server through bundle exec" "doctor: pre-mcp_user install -> bundled override flagged"
+has "$out" "commit_gate is off, so test runs aren't recorded" "doctor: commit_gate off -> red runs not recorded is flagged"
 has "$out" "project not in" "doctor: pre-mcp_user install -> registration checked via the stack preset"
 has "$(tool harness_status.sh)" "MCP (user scope):  rails" "status: pre-mcp_user install -> user-scope server shown via the stack preset"
 

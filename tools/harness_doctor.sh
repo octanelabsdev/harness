@@ -81,6 +81,16 @@ else
       ok "gate pins Ruby: ${wrapped%% -- *}"
     fi
   fi
+  if [ "$(hcfg '.components."guardrails_gate"' 'true')" != false ]; then
+    rtc="$(harness_resolve_test_command "$repo" "$(hcfg '.stack.test_command' '')" "$(hcfg '.stack.name' '')")"
+    if [ "$(hcfg '.components."commit_gate"' "$(hcfg '.components."verification_gate"' 'false')")" != true ]; then
+      note "commit_gate is off, so test runs aren't recorded: no DEBUG after a red run, and runs that hide their exit code aren't denied"
+    elif [ -z "$rtc" ]; then
+      note "no test_command, so test runs aren't recorded: no DEBUG after a red run; set stack.test_command"
+    else
+      ok "red test runs fire DEBUG: $(harness_test_runners "$repo" | paste -sd ',' - | sed 's/,/, /g')"
+    fi
+  fi
   if [ "$(hcfg '.components."review_gate"' 'false')" = "true" ]; then
     if [ -d .claude/agents ] && ls .claude/agents/*.md >/dev/null 2>&1; then ok "review_gate on + a reviewer agent is present"; else bad "review_gate on but no reviewer in .claude/agents (BYO a reviewer)"; fi
   fi

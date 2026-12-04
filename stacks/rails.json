@@ -5,6 +5,7 @@
   "test_dir": "test",
   "operator_test_dir": "test/system",
   "test_command": "auto",
+  "test_runners": ["bin/ci", "bin/rails test", "bin/rails test:system", "bin/rails test:all", "bin/rails spec", "rails test", "bundle exec rails test", "rspec", "bin/rspec", "bundle exec rspec"],
   "agents_bundle": {
     "repo": "octanelabsdev/rails-agents",
     "glob": ["rails-*.md", "dhh-code-reviewer.md"]
