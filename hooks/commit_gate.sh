@@ -8,6 +8,9 @@
 # on success), or when this gate runs the suite itself: with no pass for the tree being shipped, the
 # gate runs test_command (serialized by run_tests.sh) and denies on red.
 #
+# Every test run (test_command or a stack.test_runners command) goes through run_tests.sh, which records
+# its exit code; a run whose exit code a later `;`, `|` or `||` step replaces is denied.
+#
 # With components.review_gate on, the blind review must also cover the tree (tools/review_verify.sh).
 # On whenever verification_gate is; components.commit_gate false turns it off. .claude/.verification-warn
 # downgrades it to a warning that never runs the suite.
@@ -112,9 +115,20 @@ serialize_run() {
       additionalContext:"COMMIT GATE: this test run goes through tools/run_tests.sh, so it waits for any other suite instead of overlapping it."}}'
 }
 
-if plain_test_run "$cmd"; then
-  if [ "$(field .tool_input.run_in_background)" != true ] && id=$(field .tool_use_id | tr -cd 'A-Za-z0-9_-') && [ -n "$id" ] &&
-     mkdir -p "$pending" 2>/dev/null; then
+# Every test run, narrow ones included, goes through run_tests.sh, which records its exit code for the
+# guardrails gate. A step after the runner that replaces the exit code would make a red run look green.
+if [ -z "$(ship_kind "$cmd")" ] && runner="$(harness_test_runner_of "$repo" "$cmd")"; then
+  if harness_test_masked "$cmd" "$runner"; then
+    msg="TEST RUN: a step after \`$runner\` (\`;\`, \`|\` or \`||\`) replaces its exit code, so a red run looks green. Run it on its own: \`$runner ... > <log> 2>&1\`, with run_in_background for a long suite, then read <log>. The real exit code then reaches you and the harness."
+    if [ -f "$repo/.claude/.verification-warn" ]; then
+      jq -n --arg c "$msg [warn only — remove .claude/.verification-warn to enforce]" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
+    else
+      jq -n --arg r "$msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+    fi
+    exit 0
+  fi
+  if plain_test_run "$cmd" && [ "$(field .tool_input.run_in_background)" != true ] &&
+     id=$(field .tool_use_id | tr -cd 'A-Za-z0-9_-') && [ -n "$id" ] && mkdir -p "$pending" 2>/dev/null; then
     find "$pending" -type f -mtime +1 -delete 2>/dev/null
     tree=$(worktree_tree) && printf '%s' "$tree" > "$pending/$id"
   fi

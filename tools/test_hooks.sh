@@ -1007,12 +1007,56 @@ OUT="$(run_cg PreToolUse "cd \"$R\" && bash t.sh")"
 (cd "$CG_TMP" && bash -c "$(jq -r '.hookSpecificOutput.updatedInput.command' <<< "$OUT")") && ok "a quoted cd survives the rewrite" || no "quoted cd broke the rewrite: $OUT"
 OUT="$(run_cg PreToolUse 'tools/run_tests.sh --wait 60 -- bash t.sh')"
 [ -z "$(jq -r '.hookSpecificOutput.updatedInput // empty' <<< "$OUT" 2>/dev/null)" ] && ok "a run already going through run_tests.sh isn't rewritten" || no "run_tests.sh run rewritten again: $OUT"
-OUT="$(run_cg PreToolUse 'bash t.sh 2>&1 | tail -3')"
-[ -z "$OUT" ] && ok "a piped run isn't rewritten" || no "piped run rewritten: $OUT"
+for c in 'bash t.sh 2>&1 | tail -3' 'bash t.sh; echo "EXIT=$?"' 'bash t.sh || true' 'cd lib && bash t.sh > ci.log 2>&1; echo "exit=$?" >> ci.log'; do
+  OUT="$(run_cg PreToolUse "$c")"
+  denied "$OUT" && grep -q "replaces its exit code" <<< "$OUT" && ok "a test run that hides its exit code is denied: $c" || no "masked run not denied: $c -> $OUT"
+done
+touch "$R/.claude/.verification-warn"
+OUT="$(run_cg PreToolUse 'bash t.sh | tail -3')"
+! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn turns the masked-run deny into a warning" || no "masked run in warn mode: $OUT"
+rm -f "$R/.claude/.verification-warn"
+OUT="$(run_cg PreToolUse 'bash t.sh && git commit -am "x"')"
+[ -z "$(jq -r '.hookSpecificOutput.updatedInput // empty' <<< "$OUT" 2>/dev/null)" ] && ok "a test run chained into a commit is gated as a commit, not rewritten as a test run" || no "commit chained after a test run was rewritten: $OUT"
+jq '.stack.test_runners = ["bash n.sh"]' "$R/.claude/harness.json" > "$CG_TMP/h.json" && cp "$CG_TMP/h.json" "$R/.claude/harness.json"
+OUT="$(run_cg PreToolUse 'bash n.sh test/x > n.log 2>&1' n1)"
+grep -q "run_tests.sh" <<< "$OUT" && [ ! -f "$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)/harness-test-pending/n1" ] && ok "a narrow run of a stack.test_runners command goes through run_tests.sh but never counts as a pass" || no "narrow runner run: $OUT"
+OUT="$(run_cg PreToolUse 'bash n.sh-watch')"
+[ -z "$OUT" ] && ok "a runner matches whole words only" || no "runner prefix matched a longer word: $OUT"
+jq 'del(.stack.test_runners)' "$R/.claude/harness.json" > "$CG_TMP/h.json" && cp "$CG_TMP/h.json" "$R/.claude/harness.json"
 OUT="$(TMPDIR="$CG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< \
   "$(jq -nc --arg d "$R" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"bg1",cwd:$d,tool_input:{command:"bash t.sh",run_in_background:true}}')")"
 common_dir="$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)"
 grep -q "run_tests.sh" <<< "$OUT" && [ ! -f "$common_dir/harness-test-pending/bg1" ] && ok "a background run is serialized but never recorded as a pass" || no "background run: $OUT"
+
+# A red run is recorded however it was started, with the command the agent wrote (its redirect included).
+red_run() { # red_run <repo> <command> [background bool] -> runs the gate's rewrite; echoes the recorded result
+  local o
+  o="$(TMPDIR="$CG_TMP" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg d "$1" --arg c "$2" --argjson b "${3:-false}" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"rr",cwd:$d,tool_input:{command:$c,run_in_background:$b}}')")"
+  (cd "$1" && PATH="$1/bin:$PATH" bash -c "$(jq -r '.hookSpecificOutput.updatedInput.command // "false"' <<< "$o")") > /dev/null 2>&1
+  cat "$(git -C "$1" rev-parse --path-format=absolute --git-dir)/harness-test-result" 2>/dev/null
+}
+stub() { mkdir -p "$1/bin"; printf '#!/bin/sh\necho "%s"; exit 1\n' "$3" > "$1/bin/$2"; chmod +x "$1/bin/$2"; }
+SR="$(mkrepo "$(jq -cn '{components:{verification_gate:true},stack:{name:"rails",impl_dirs:["app"],test_command:"bin/ci"}}')")"
+stub "$SR" ci "1 example, 1 failure"; mkdir -p "$SR/bin"; mv "$SR/bin/ci" "$SR/bin/ci.real"; printf '#!/bin/sh\nexec "$(dirname "$0")/ci.real"\n' > "$SR/bin/ci"; chmod +x "$SR/bin/ci"
+res="$(red_run "$SR" 'bin/ci > ci.log 2>&1' true)"
+[[ "$res" == 1$'\t'*$'\t''bin/ci > ci.log 2>&1' ]] && grep -q "1 failure" "$SR/ci.log" && ok "rails: a backgrounded \`bin/ci > log 2>&1\` red run is recorded with its redirect, and the log keeps the output" || no "rails background red run: result=[$res]"
+stub "$SR" rspec "Failed examples: rspec ./spec/a_spec.rb:3"
+res="$(red_run "$SR" 'rspec spec/a_spec.rb')"
+[[ "$res" == 1$'\t'*$'\t''rspec spec/a_spec.rb' ]] && ok "rails: a narrow rspec rerun from the preset's runners is recorded red" || no "rails narrow rspec: result=[$res]"
+PR="$(mkrepo "$(jq -cn '{components:{verification_gate:true},stack:{name:"python",impl_dirs:["app"],test_command:"pytest"}}')")"
+stub "$PR" pytest "1 failed, 2 passed"
+res="$(red_run "$PR" 'pytest tests/test_a.py > py.log 2>&1' true)"
+[[ "$res" == 1$'\t'*$'\t''pytest tests/test_a.py > py.log 2>&1' ]] && ok "python: a backgrounded narrow pytest red run is recorded" || no "python red run: result=[$res]"
+OUT="$(TMPDIR="$CG_TMP" CLAUDE_PROJECT_DIR="$PR" bash "$HOOKS/commit_gate.sh" <<< "$(jq -nc --arg d "$PR" '{hook_event_name:"PreToolUse",tool_name:"Bash",cwd:$d,tool_input:{command:"pytest -q | tail -5"}}')")"
+denied "$OUT" && ok "python: a piped pytest run is denied" || no "python masked run: $OUT"
+NR="$(mkrepo "$(jq -cn '{components:{verification_gate:true},stack:{name:"node",impl_dirs:["src"],test_command:"npm test"}}')")"
+stub "$NR" npx "Tests: 1 failed, 4 passed"
+res="$(red_run "$NR" 'npx jest src/a.test.js')"
+[[ "$res" == 1$'\t'*$'\t''npx jest src/a.test.js' ]] && ok "node: a narrow npx jest red run is recorded" || no "node red run: result=[$res]"
+res="$(cd "$NR" && bash "$HERE/run_tests.sh" --timeout 1 -- sleep 5 > /dev/null 2>&1; cat "$(git -C "$NR" rev-parse --path-format=absolute --git-dir)/harness-test-result")"
+[[ "$res" == 4$'\t'*$'\t''sleep 5' ]] && ok "a run killed at its timeout is recorded as exit 4" || no "timeout not recorded: [$res]"
+rm -rf "$SR" "$PR" "$NR"
 
 for c in 'echo "git commit -am x"' 'git commit --dry-run -a' 'git log --oneline -3'; do
   OUT="$(run_cg PreToolUse "$c")"
