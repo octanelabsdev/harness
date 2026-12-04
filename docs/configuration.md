@@ -37,6 +37,10 @@ inert.
     "review_gate":       false   // Stop gate — require a verified blind-review artifact (opt-in, default off)
   },
   "context_warning": { "steps": [100000, 150000, 250000] }, // optional: context sizes, in tokens, that warn
+  "guardrails_gate": {                          // optional: remote commands that wait for the guardrails skill
+    "prod_commands": ["ssh prod-db"],           //   added to the default list
+    "prod_defaults": true                       //   false drops the default list
+  },
   "stack": {
     "name": "rails",                            // label, shown in the banner
     "impl_dirs":  ["app", "lib", "db/migrate"], // the "implementation surface" the gates care about
@@ -91,6 +95,16 @@ inert.
   green `test_command` run for the tree being shipped, and runs the suite itself when there isn't one.
   It uses the same `.claude/.verification-warn` downgrade. (The `harness_bootstrap` hook
   has no toggle — it only acts when there's no config yet; see [components.md](components.md).)
+- **`guardrails_gate.prod_commands`** / **`guardrails_gate.prod_defaults`** (optional) — a Bash
+  command that reaches a remote environment waits for the guardrails skill, like a first edit (see
+  [components.md](components.md)). The default list covers kamal, fly, heroku, cap, terraform/tofu and
+  kubectl subcommands that run code remotely or change state; read-only ones (`kamal app logs`,
+  `kubectl get`, `terraform plan`) aren't in it. `prod_commands` adds extended regular expressions,
+  matched at the start of each command segment after `sudo`, `VAR=value`, `bundle exec`, `npx` and a
+  path such as `bin/`; a space matches any run of spaces. Use it for what only the repo knows, such as
+  `ssh prod-db` or `psql .*prod`. `aws`, `gcloud` and `az` aren't in the defaults, because telling
+  their reads from their writes would need a list per service. `prod_defaults: false` drops the
+  default list.
 - **`context_warning.steps`** (optional) — the context sizes, in tokens, at which the context warning
   fires once each. `HARNESS_CONTEXT_STEPS` (a comma list) in the environment overrides it, which suits
   a per-user preference better than a committed file. Unset, it is 100000, 150000, 250000. Each value

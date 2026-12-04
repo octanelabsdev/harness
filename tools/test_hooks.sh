@@ -952,6 +952,42 @@ OUT="$(dbash "$NODE" n1 'npm test')"
 [ -z "$OUT" ] && ok "components.guardrails_gate:false turns the DEBUG check off too" || no "DEBUG check ignores the toggle: $OUT"
 rm -rf "$DR" "$PY" "$NODE"
 
+# ---- guardrails_gate: production commands wait for the skill ----
+PR="$(mkrepo '{"components":{}}')"
+pgate() { dbash "$PR" "pq-$(printf '%s' "$1" | cksum | cut -d' ' -f1)" "$1"; }
+for c in 'kamal app exec "bin/rails runner '"'"'puts 1'"'"'"' 'bin/kamal -d production deploy' 'bundle exec kamal --verbose app exec -i bash' 'kamal console' \
+  'fly deploy' 'flyctl ssh console -a web' 'heroku run rails c -a web' 'bundle exec cap production deploy' \
+  'terraform -chdir=infra apply -auto-approve' 'kubectl -n prod exec -it web -- sh' 'cd app && kamal deploy'; do
+  OUT="$(pgate "$c")"
+  denied "$OUT" && grep -q "PROD COMMAND (deny 1 of 3)" <<< "$OUT" && ok "a remote command waits for guardrails: $c" || no "prod command let through: $c -> $OUT"
+done
+for c in 'kamal app logs -f' 'kamal version' 'fly status' 'heroku logs --tail' 'terraform plan' 'kubectl get pods' 'aws s3 ls' 'ssh dev-box' 'echo "kamal deploy"' 'grep -n kamal config/deploy.yml'; do
+  OUT="$(pgate "$c")"
+  [ -z "$OUT" ] && ok "a read-only or unrelated command isn't gated: $c" || no "gated: $c -> $OUT"
+done
+OUT="$(dbash "$PR" pk 'kamal app exec "bin/rails runner '"'"'puts 1'"'"'"')"
+grep -q "Load harness:guardrails, then read RUNTIME.md" <<< "$OUT" && ! grep -q "Writing a note" <<< "$OUT" && ok "the prod deny says load guardrails, then read RUNTIME.md" || no "prod deny text: $OUT"
+dg "$PR" pk Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dbash "$PR" pk 'kamal app exec "bin/rails runner '"'"'puts 1'"'"'"')"
+[ -z "$OUT" ] && ok "rails: once guardrails loads, the same kamal app exec goes through" || no "prod command still denied after load: $OUT"
+for _ in 1 2 3; do dbash "$PR" pb 'fly deploy' > /dev/null; done
+OUT="$(dbash "$PR" pb 'fly deploy')"
+[ -z "$OUT" ] && ok "after 3 prod denies the command goes through, so a session can't get stuck" || no "fourth prod command denied: $OUT"
+OUT="$(dg "$PR" pb Edit '{"file_path":"app/x.rb"}')"
+denied "$OUT" && grep -q "1 of 3" <<< "$OUT" && ok "prod denies don't use up the file-edit denies" || no "prod denies spent the edit budget: $OUT"
+printf '{"guardrails_gate":{"prod_commands":["ssh prod-db"]}}' > "$PR/.claude/harness.json"
+OUT="$(dbash "$PR" pr1 'ssh prod-db "tail -f log/production.log"')"
+denied "$OUT" && grep -q "ssh prod-db" <<< "$OUT" && ok "a repo's own prod_commands pattern is gated" || no "repo prod pattern not gated: $OUT"
+OUT="$(dbash "$PR" pr2 'kamal deploy')"
+denied "$OUT" && ok "a repo's own patterns add to the defaults" || no "defaults dropped by a repo pattern: $OUT"
+printf '{"guardrails_gate":{"prod_defaults":false}}' > "$PR/.claude/harness.json"
+OUT="$(dbash "$PR" pr3 'kamal deploy')"
+[ -z "$OUT" ] && ok "guardrails_gate.prod_defaults:false drops the default list" || no "defaults still on: $OUT"
+err="$(TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$PR" bash "$HOOKS/guardrails_gate.sh" 2>&1 >/dev/null <<< \
+  "$(jq -nc --arg d "$PR" '{session_id:"quiet",tool_name:"Read",tool_input:{file_path:"x"},cwd:$d}')")"
+[ -z "$err" ] && ok "a tool call with no test run recorded leaves stderr empty" || no "gate wrote to stderr: $err"
+rm -rf "$PR"
+
 printf '{"components":{"guardrails_gate":false}}' > "$R/.claude/harness.json"
 OUT="$(run_gg s5 Edit '{"file_path":"app/x.rb"}')"
 [ -z "$OUT" ] && ok "components.guardrails_gate:false turns it off" || no "toggle off still denied: $OUT"

@@ -206,6 +206,14 @@ are resolved. Anything else (`sed -i`, `cp`, an unset variable, a relative path 
 heredoc fed to anything but `cat` or `tee`) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.
 
+**A command that reaches a remote environment waits too.** Until the skill is loaded, a Bash command
+such as `kamal app exec`, `kamal deploy`, `fly ssh`, `heroku run`, `cap production deploy`,
+`terraform apply` or `kubectl exec` is **denied** with "Load harness:guardrails, then read
+RUNTIME.md." These commands have their own count of three denies. Read-only subcommands (`kamal app
+logs`, `fly status`, `kubectl get`, `terraform plan`) aren't gated, and neither is a command name that
+only appears in quotes. A repo adds its own patterns or drops the defaults in `guardrails_gate` (see
+[configuration.md](configuration.md)).
+
 **A red test run fires DEBUG.** `tools/run_tests.sh` records the exit code of every test run the
 [commit gate](#commit-gate-commit_gate-pretooluseposttooluse-hook) routes through it, background and
 redirected runs included. After a red run (or a timeout), the agent's next tool call carries a
