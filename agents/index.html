@@ -1244,13 +1244,13 @@ mechanisms — both wired by the installer, neither hard-coded to a <code>$HOME<
      block lists the libraries (rails → rails/turbo/stimulus/kamal). These are a <strong>machine-level,
      one-time download</strong>: the installer checks <code>~/.config/rails-mcp/resources/</code> and nudges you to run
      <code>rails-mcp-server-download-resources &lt;lib&gt;</code> for any missing ones (or <code>--mcp-download</code> to fetch them).</li>
-<li><strong>The EPUB bookshelf</strong> — the <code>bookshelf</code> skill (<code>${CLAUDE_PLUGIN_ROOT}/tools/tome.sh</code>) reads your
+<li><strong>The bookshelf</strong> (EPUBs and PDFs) — the <code>bookshelf</code> skill (<code>${CLAUDE_PLUGIN_ROOT}/tools/tome.sh</code>) reads your
      own reference books (never shipped — copyright). Point it at your shelf with <strong><code>TOMES_DIR</code></strong>, set
      once per machine/profile in your config home's <code>env</code> block (the installer's user step can write it).
      Agents quote the source line they rely on.</li>
 </ol>
 <blockquote>
-<p>These are <em>distinct</em>: the MCP server + guides cover the framework's current surface; the EPUB shelf
+<p>These are <em>distinct</em>: the MCP server + guides cover the framework's current surface; the bookshelf
 covers deeper design/idiom references. Both are optional and BYO-populated.</p>
 </blockquote>
 <h3 id="pointing-an-agent-at-the-bookshelf">Pointing an agent at the bookshelf<a class="headerlink" href="#pointing-an-agent-at-the-bookshelf" title="Permanent link">&para;</a></h3>

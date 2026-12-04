@@ -1590,12 +1590,16 @@ authority (triage, move, tag, pin, assign, comment — never delete).</p>
 requirement — point the operations at whatever tracker MCP your project uses, or run the pipeline
 against a file-backed backlog (<code>stories/</code> + <code>.claude/current-story.yaml</code>) with no tracker at all.</p>
 <h3 id="bookshelf"><code>bookshelf</code><a class="headerlink" href="#bookshelf" title="Permanent link">&para;</a></h3>
-<p>Reads your own reference books (EPUBs) in place via <code>${CLAUDE_PLUGIN_ROOT}/tools/tome.sh</code>, so a
+<p>Reads your own reference books (EPUBs and PDFs) in place via <code>${CLAUDE_PLUGIN_ROOT}/tools/tome.sh</code>, so a
 design/idiom/convention call can be grounded in — and quote — a primary source instead of memory.
 Books are <strong>BYO and never shipped</strong> (copyright); point the reader at your shelf with <code>TOMES_DIR</code>
 (the installer's user step can set it). <strong>Fails gracefully when no shelf exists:</strong> if <code>TOMES_DIR</code> is
 unset and the fallback shelves are empty, or a book isn't found, the skill says so and falls back to
 live docs or an explicit "unverified" label — it never blocks and never invents a book's contents.
+PDFs are read through <code>pdftotext</code> (poppler, <code>brew install poppler</code>); without it the reader exits 4 with
+that hint. A PDF has no machine-readable contents here, so <code>toc</code> prints the printed contents page's
+dot-leader lines, <code>search</code> tags each hit with its PDF page (<code>p.N:</code>), and <code>chapter</code> prints the first
+matching page outside the contents plus the next two.
 Agents can invoke this skill too (see <a href="../agents/">agents.md</a> → the bookshelf directive).</p>
 <h3 id="blind-review"><code>blind-review</code><a class="headerlink" href="#blind-review" title="Permanent link">&para;</a></h3>
 <p>Produces an independent, <strong>blind</strong> review of the current diff and writes the findings artifact the
