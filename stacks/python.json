@@ -4,5 +4,6 @@
   "ui_dirs": ["app/templates", "app/views"],
   "test_dir": "tests",
   "operator_test_dir": "tests/e2e",
-  "test_command": "pytest"
+  "test_command": "pytest",
+  "test_runners": ["pytest", "python -m pytest", "python3 -m pytest", "uv run pytest", "poetry run pytest", "tox", "nox"]
 }

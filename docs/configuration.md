@@ -44,6 +44,7 @@ inert.
     "test_dir":   "test",                       // where unit/integration tests live
     "operator_test_dir": "test/system",         // where operator/e2e/journey tests live ("" = none)
     "test_command": "auto",                     // how to run the suite ("auto" = detect, "" = unknown)
+    "test_runners": ["make check"],             // optional: more commands that count as a test run
     "test_timeout_sec": 600,                    // optional: kill a gate test run after this long
     "test_lock_wait_sec": 600,                  // optional: how long to wait for another session's run
     "agents_bundle": {                          // optional: default agent bundle for /harness:agents
@@ -69,6 +70,10 @@ inert.
   so an explicit `bin/ci` stays `bin/ci`. `"auto"` on a stack with no resolver blocks every Stop as a
   SETUP ERROR rather than skip the tests. `/harness:doctor` prints the command the gate will run and
   flags an explicit Rails command that doesn't match the repo's suite.
+- **`test_runners`** (optional) — commands that count as a test run besides `test_command`, matched as
+  whole words at the start of a Bash command (`pytest` matches `pytest tests/x`, not `pytest-watch`).
+  The stack preset's list is always included, read by `stack.name`, so a `harness.json` written before
+  the key existed still gets it; the repo's own list adds to it.
 - **`test_timeout_sec`** / **`test_lock_wait_sec`** (optional, whole seconds, default 600 each) — the
   verification gate runs `test_command` under a repo-wide lock so concurrent sessions don't share the
   test database mid-run. The first kills a run that takes longer; the second is how long to wait for

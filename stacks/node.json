@@ -4,5 +4,6 @@
   "ui_dirs": ["src/components", "src/pages", "app"],
   "test_dir": "test",
   "operator_test_dir": "e2e",
-  "test_command": "npm test"
+  "test_command": "npm test",
+  "test_runners": ["npm test", "npm run test", "yarn test", "pnpm test", "bun test", "jest", "npx jest", "vitest", "npx vitest"]
 }

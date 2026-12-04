@@ -4,5 +4,6 @@
   "ui_dirs": [],
   "test_dir": ".",
   "operator_test_dir": "e2e",
-  "test_command": "go test ./..."
+  "test_command": "go test ./...",
+  "test_runners": ["go test"]
 }
