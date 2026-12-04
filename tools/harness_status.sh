@@ -71,7 +71,7 @@ if [ -n "$cfg" ]; then
 fi
 
 if [ -n "${TOMES_DIR:-}" ] && [ -d "${TOMES_DIR:-}" ]; then
-  echo "bookshelf:         TOMES_DIR=$TOMES_DIR ($(find "$TOMES_DIR" -maxdepth 3 -iname '*.epub' 2>/dev/null | wc -l | tr -d ' ') epub(s))"
+  echo "bookshelf:         TOMES_DIR=$TOMES_DIR ($(find "$TOMES_DIR" -maxdepth 3 \( -iname '*.epub' -o -iname '*.pdf' \) 2>/dev/null | wc -l | tr -d ' ') book(s))"
 elif [ -n "${TOMES_DIR:-}" ]; then
   echo "bookshelf:         TOMES_DIR set but missing ($TOMES_DIR)"
 else

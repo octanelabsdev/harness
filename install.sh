@@ -22,7 +22,7 @@
 #   --no-sha            don't auto-resolve a commit sha for a version-tag ref (ref only)
 #   --no-mcp            skip MCP wiring (.mcp.json, the user-scope server check, projects.yml registration)
 #   --mcp-download      download any missing MCP guide resources (default: just nudge)
-#   --tomes-dir PATH    set env.TOMES_DIR (EPUB bookshelf) in your config home
+#   --tomes-dir PATH    set env.TOMES_DIR (EPUB/PDF bookshelf) in your config home
 #   --global            also install the generic global-CLAUDE.md into your config home
 #   --migrate           first clean a legacy (pre-plugin) install: committed hooks/settings, symlinked
 #                       agents, committed shelf/guardrail copies. Dry-run unless --apply is also passed.
