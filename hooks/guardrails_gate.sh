@@ -8,6 +8,8 @@
 # straight through a single deny in 4 of 29 bench runs), but at most three times per context, so an
 # agent that can't load it isn't stuck.
 #
+# It also fires DEBUG after a red test run (see below).
+#
 # Defaults ON; set components.guardrails_gate to false in .claude/harness.json to turn it off.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
@@ -150,8 +152,45 @@ mark="$marks/$(field .session_id | tr -cd 'A-Za-z0-9_-')-$(field .agent_id | tr 
 
 # Compaction drops the loaded skill from context, so the main context has to load it again.
 if [ "$(field .hook_event_name)" = SessionStart ]; then
-  rm -f "$mark" "$mark.bash" "$mark.loaded" 2>/dev/null
+  rm -f "$mark" "$mark.bash" "$mark.loaded" "$mark.debug" "$mark.reminded" "$mark.rerun" 2>/dev/null
   exit 0
+fi
+
+# A red test run fires DEBUG. run_tests.sh records every run's exit code (commit_gate routes test runs
+# through it), so a run the agent backgrounded or redirected is seen too. Until DEBUG.md is read, the
+# next tool call carries a reminder and test reruns are denied, at most three times per red run. A red
+# run from before this context's first tool call is someone else's and doesn't count.
+note=""; red_at=""
+trap '[ -n "$note" ] && printf "%s" "$red_at" > "$mark.reminded" 2>/dev/null &&
+  jq -n --arg c "$note" "{hookSpecificOutput:{hookEventName:\"PreToolUse\",additionalContext:\$c}}"' EXIT
+now=$(date +%s)
+[ -s "$mark.since" ] || printf '%s' "$now" > "$mark.since" 2>/dev/null
+case "$tool" in
+  Read) [[ "$(field .tool_input.file_path)" =~ guardrails/(references/)?DEBUG\.md$ ]] && printf '%s' "$now" > "$mark.debug" ;;
+  Bash) [[ "$(field .tool_input.command)" =~ guardrails/(references/)?DEBUG\.md ]] && printf '%s' "$now" > "$mark.debug" ;;
+esac
+num() { local v; v=$(cat "$1" 2>/dev/null); [[ "$v" =~ ^[0-9]+$ ]] && printf '%s' "$v" || printf 0; }
+cwd=$(field .cwd)
+gitdir=$(git -C "${cwd:-$repo}" rev-parse --path-format=absolute --git-dir 2>/dev/null)
+if [ -n "$gitdir" ] && IFS=$'\t' read -r red_rc red_at red_cmd < "$gitdir/harness-test-result" 2>/dev/null &&
+   [[ "$red_rc" =~ ^[0-9]+$ && "$red_at" =~ ^[0-9]+$ ]] && [ "$red_rc" != 0 ] &&
+   [ "$red_at" -ge "$(num "$mark.since")" ] && [ "$red_at" -gt "$(num "$mark.debug")" ]; then
+  log=$(harness_test_core "$red_cmd" | grep -oE '(&>>?|[0-9]*>>?)[[:space:]]*[^&[:space:];|<>][^[:space:];&|<>]*' | head -n 1 |
+        sed -E 's/^(&>>?|[0-9]*>>?)[[:space:]]*//')
+  log=${log:-$gitdir/harness-test-run.log}
+  debug_md="$(cd "$HERE/../skills/guardrails/references" 2>/dev/null && pwd)/DEBUG.md"
+  msg="DEBUG FIRED: the last test run exited $red_rc (\`$red_cmd\`). Before naming a cause or rerunning, read $debug_md and follow it: D3 wants a CAUSE line from evidence, so start with the run's output in $log; D5 forbids an unchanged rerun. Test runs are refused until DEBUG.md is read."
+  if [ "$tool" = Bash ] && harness_test_runner_of "$repo" "$(field .tool_input.command)" > /dev/null; then
+    read -r b_at b_n < "$mark.rerun" 2>/dev/null
+    [ "${b_at:-}" = "$red_at" ] && [[ "${b_n:-}" =~ ^[0-9]+$ ]] || b_n=0
+    if [ "$b_n" -lt 3 ]; then
+      printf '%s %s\n' "$red_at" "$((b_n + 1))" > "$mark.rerun" 2>/dev/null
+      printf '%s' "$red_at" > "$mark.reminded" 2>/dev/null
+      jq -n --arg r "$msg (deny $((b_n + 1)) of 3)" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+      exit 0
+    fi
+  fi
+  [ "$(cat "$mark.reminded" 2>/dev/null)" = "$red_at" ] || note="$msg"
 fi
 
 # The gate sees the Skill call itself, because headless runs (--no-session-persistence) have no transcript.
@@ -197,6 +236,7 @@ n=$((denies + 1))
 hint=""
 [ "$tool" = Bash ] && hint=" Writing a note outside the repo? Use the Write or Edit tool with an absolute path; edits outside the repo are not gated."
 
+[ -n "$note" ] && { hint="$hint $note"; printf '%s' "$red_at" > "$mark.reminded" 2>/dev/null; note=""; }
 jq -n --arg n "$n" --arg hint "$hint" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",
   permissionDecisionReason:("GUARDRAILS FIRST (deny \($n) of 3): the guardrails skill is not loaded, so this edit is refused. Retrying the edit will be refused again. Invoke the harness:guardrails skill, read references/CODE.md, and run its before-the-first-edit items (C0: trace a user-visible change from its entrypoint), then retry this edit." + $hint)}}'
 exit 0

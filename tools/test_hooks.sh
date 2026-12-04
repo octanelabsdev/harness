@@ -884,6 +884,74 @@ gg_compact="$(jq -r '[.hooks.SessionStart[] | select(.matcher == "compact") | .h
 gg_matcher="$(jq -r '.hooks.PreToolUse[] | select(.hooks[].command|test("guardrails_gate")) | .matcher' "$HOOKS/hooks.json")"
 [[ "|$gg_matcher|" == *"|Skill|"* ]] && ok "hooks.json routes Skill calls to the gate" || no "gate matcher lacks Skill: $gg_matcher"
 
+[[ "|$gg_matcher|" == *"|Read|"* ]] && ok "hooks.json routes Read calls to the gate, so a DEBUG.md read counts" || no "gate matcher lacks Read: $gg_matcher"
+
+# ---- guardrails_gate: a red test run fires DEBUG ----
+DR="$(mkrepo "$(jq -cn '{components:{verification_gate:true},stack:{name:"rails",impl_dirs:["app"],test_command:"bin/ci"}}')")"
+mkdir -p "$DR/bin"; printf '#!/bin/sh\necho "1 example, 1 failure"; exit 1\n' > "$DR/bin/ci"; chmod +x "$DR/bin/ci"
+dg() { # dg <repo> <session> <tool> <tool_input json> -> guardrails gate stdout
+  TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/guardrails_gate.sh" <<< \
+    "$(jq -nc --arg s "$2" --arg t "$3" --argjson i "$4" --arg d "$1" --arg p "$T" '{session_id:$s,tool_name:$t,tool_input:$i,cwd:$d,transcript_path:$p}')"
+}
+dbash() { dg "$1" "$2" Bash "$(jq -nc --arg c "$3" '{command:$c}')"; }
+note_of() { jq -r '.hookSpecificOutput.additionalContext // empty' <<< "$1" 2>/dev/null; }
+set_result() { printf '%s\t%s\t%s\n' "$2" "$3" "$4" > "$(git -C "$1" rev-parse --path-format=absolute --git-dir)/harness-test-result"; }
+DEBUG_MD="$(cd "$HOOKS/../skills/guardrails/references" && pwd)/DEBUG.md"
+dg "$DR" d1 Skill '{"skill":"harness:guardrails"}' > /dev/null
+cg="$(TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$DR" bash "$HOOKS/commit_gate.sh" <<< \
+  "$(jq -nc --arg d "$DR" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"bg",cwd:$d,tool_input:{command:"bin/ci > ci.log 2>&1",run_in_background:true}}')")"
+(cd "$DR" && bash -c "$(jq -r '.hookSpecificOutput.updatedInput.command' <<< "$cg")") > /dev/null 2>&1
+OUT="$(dg "$DR" d1 Read '{"file_path":"app/models/a.rb"}')"
+grep -q "DEBUG FIRED" <<< "$(note_of "$OUT")" && grep -q "output in ci.log" <<< "$(note_of "$OUT")" && grep -qF "$DEBUG_MD" <<< "$(note_of "$OUT")" &&
+  ok "rails: after a backgrounded \`bin/ci > ci.log 2>&1\` goes red, the next tool call says DEBUG fired and names ci.log" || no "no DEBUG reminder after a red background run: $OUT"
+! denied "$OUT" && ok "the reminder never blocks a read" || no "read denied: $OUT"
+OUT="$(dg "$DR" d1 Read '{"file_path":"app/models/b.rb"}')"
+[ -z "$OUT" ] && ok "the reminder comes once per red run" || no "reminder repeated: $OUT"
+OUT="$(dbash "$DR" d1 'tail -50 ci.log')"
+[ -z "$OUT" ] && ok "reading the log is never refused" || no "log read gated: $OUT"
+OUT="$(dbash "$DR" d1 'bundle exec rspec spec/a_spec.rb')"
+denied "$OUT" && grep -q "deny 1 of 3" <<< "$OUT" && grep -qF "$DEBUG_MD" <<< "$OUT" && ok "rails: a rerun before DEBUG.md is read is denied, naming DEBUG.md" || no "rerun before DEBUG let through: $OUT"
+dbash "$DR" d1 'bin/ci > ci.log 2>&1' > /dev/null; OUT="$(dbash "$DR" d1 'bin/ci')"
+denied "$OUT" && grep -q "deny 3 of 3" <<< "$OUT" && ok "the third rerun deny says it is the last" || no "third rerun deny: $OUT"
+OUT="$(dbash "$DR" d1 'bin/ci')"
+[ -z "$OUT" ] && ok "after 3 rerun denies the run goes through, so a session can't get stuck" || no "fourth rerun still denied: $OUT"
+dg "$DR" d2 Read '{"file_path":"x"}' > /dev/null
+set_result "$DR" 1 "$(date +%s)" "bin/ci"
+OUT="$(dg "$DR" d2 Read "$(jq -nc --arg p "$DEBUG_MD" '{file_path:$p}')")"
+OUT="$(dbash "$DR" d2 'bin/ci')"
+[ -z "$OUT" ] && ok "once DEBUG.md is read, a rerun goes through" || no "rerun after reading DEBUG.md denied: $OUT"
+set_result "$DR" 1 "$(( $(date +%s) + 60 ))" "bin/ci"
+OUT="$(dbash "$DR" d2 'bin/ci')"
+denied "$OUT" && grep -q "deny 1 of 3" <<< "$OUT" && ok "a new red run after the read fires DEBUG again, with a fresh count" || no "second red run not gated: $OUT"
+set_result "$DR" 0 "$(( $(date +%s) + 61 ))" "bin/ci"
+OUT="$(dbash "$DR" d2 'bin/ci')"
+[ -z "$OUT" ] && ok "a green last run is quiet" || no "green run gated: $OUT"
+set_result "$DR" 1 "$(( $(date +%s) - 100 ))" "bin/ci"
+OUT="$(dbash "$DR" d3 'bin/ci')"
+[ -z "$OUT" ] && ok "a red run from before this context started isn't this context's to debug" || no "stale red run gated a new session: $OUT"
+set_result "$DR" 1 "$(( $(date +%s) + 120 ))" "bin/ci > /tmp/ci.log 2>&1"
+OUT="$(dg "$DR" d4 Edit '{"file_path":"app/x.rb"}')"
+denied "$OUT" && grep -q "GUARDRAILS FIRST" <<< "$OUT" && grep -q "DEBUG FIRED" <<< "$OUT" && grep -q "/tmp/ci.log" <<< "$OUT" &&
+  ok "an edit deny for unloaded guardrails carries the DEBUG reminder too" || no "edit deny lacks the DEBUG note: $OUT"
+dg "$DR" d4 Read "$(jq -nc --arg p "$DEBUG_MD" '{file_path:$p}')" > /dev/null
+TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$DR" bash "$HOOKS/guardrails_gate.sh" <<< '{"session_id":"d4","hook_event_name":"SessionStart","source":"compact"}' > /dev/null
+OUT="$(dbash "$DR" d4 'bin/ci')"
+denied "$OUT" && grep -q "DEBUG FIRED" <<< "$OUT" && ok "compaction drops DEBUG.md from context, so a pending red run fires again" || no "red run not re-armed after compaction: $OUT"
+PY="$(mkrepo "$(jq -cn '{stack:{name:"python",impl_dirs:["app"],test_command:"pytest"}}')")"
+dbash "$PY" p1 'ls' > /dev/null
+set_result "$PY" 1 "$(( $(date +%s) + 2 ))" "pytest tests/test_a.py > py.log 2>&1"
+OUT="$(dbash "$PY" p1 'python -m pytest tests/test_a.py -x')"
+denied "$OUT" && grep -q "py.log" <<< "$OUT" && ok "python: a pytest rerun after a red run is denied, naming py.log" || no "python rerun: $OUT"
+NODE="$(mkrepo "$(jq -cn '{stack:{name:"node",impl_dirs:["src"],test_command:"npm test"}}')")"
+dbash "$NODE" n1 'ls' > /dev/null
+set_result "$NODE" 1 "$(( $(date +%s) + 2 ))" "npm test"
+OUT="$(dbash "$NODE" n1 'npx vitest run src/a.test.ts')"
+denied "$OUT" && grep -q "harness-test-run.log" <<< "$OUT" && ok "node: a vitest rerun is denied, and with no redirect the harness log is named" || no "node rerun: $OUT"
+printf '{"components":{"guardrails_gate":false},"stack":{"name":"node","test_command":"npm test"}}' > "$NODE/.claude/harness.json"
+OUT="$(dbash "$NODE" n1 'npm test')"
+[ -z "$OUT" ] && ok "components.guardrails_gate:false turns the DEBUG check off too" || no "DEBUG check ignores the toggle: $OUT"
+rm -rf "$DR" "$PY" "$NODE"
+
 printf '{"components":{"guardrails_gate":false}}' > "$R/.claude/harness.json"
 OUT="$(run_gg s5 Edit '{"file_path":"app/x.rb"}')"
 [ -z "$OUT" ] && ok "components.guardrails_gate:false turns it off" || no "toggle off still denied: $OUT"

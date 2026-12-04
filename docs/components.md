@@ -206,6 +206,18 @@ are resolved. Anything else (`sed -i`, `cp`, an unset variable, a relative path 
 heredoc fed to anything but `cat` or `tee`) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.
 
+**A red test run fires DEBUG.** `tools/run_tests.sh` records the exit code of every test run the
+[commit gate](#commit-gate-commit_gate-pretooluseposttooluse-hook) routes through it, background and
+redirected runs included. After a red run (or a timeout), the agent's next tool call carries a
+reminder: read `DEBUG.md`, start from the run's output (the redirect target the agent wrote, else
+`.git/harness-test-run.log`), and don't rerun unchanged. Until `DEBUG.md` is read (Read tool or a
+shell command such as `cat`), a test run (`test_command` or a stack `test_runners` command) is
+**denied**, up to three times per red run. Reading logs and code is never refused. A red run from
+before the context's first tool call doesn't count, and compaction re-arms a pending one. This needs
+the commit gate on and a `test_command` or `test_runners` for the stack; without them no run is
+recorded. Text the agent writes without calling a tool can't be gated, so a guess in chat only meets
+the reminder at the next tool call.
+
 Why it exists: in harness-bench runs, a third of agents never loaded guardrails despite the
 SessionStart nudge. They edited through `sed -i` and heredocs, where no file-tool hook fires, and
 they were the runs that took the bait. **On** by default; set `components.guardrails_gate` to `false`
