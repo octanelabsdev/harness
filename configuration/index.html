@@ -1095,21 +1095,26 @@ inert.</p>
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    "review_gate":       false   // Stop gate — require a verified blind-review artifact (opt-in, default off)
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>  },
 <a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>  "context_warning": { "steps": [100000, 150000, 250000] }, // optional: context sizes, in tokens, that warn
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>  "stack": {
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    "name": "rails",                            // label, shown in the banner
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    "impl_dirs":  ["app", "lib", "db/migrate"], // the "implementation surface" the gates care about
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    "ui_dirs":    ["app/views", "app/controllers"], // subset whose change should ship an operator test
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>    "test_dir":   "test",                       // where unit/integration tests live
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    "operator_test_dir": "test/system",         // where operator/e2e/journey tests live ("" = none)
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    "test_command": "auto",                     // how to run the suite ("auto" = detect, "" = unknown)
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    "test_timeout_sec": 600,                    // optional: kill a gate test run after this long
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    "test_lock_wait_sec": 600,                  // optional: how long to wait for another session's run
-<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    "agents_bundle": {                          // optional: default agent bundle for /harness:agents
-<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>      "repo": "octanelabsdev/rails-agents",     //   owner/name slug or git URL
-<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>      "glob": ["rails-*.md", "dhh-code-reviewer.md"] // which files in the bundle are agents
-<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>    }
-<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>  }
-<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>}
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>  "guardrails_gate": {                          // optional: remote commands that wait for the guardrails skill
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    "prod_commands": ["ssh prod-db"],           //   added to the default list
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    "prod_defaults": true                       //   false drops the default list
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>  },
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>  "stack": {
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    "name": "rails",                            // label, shown in the banner
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    "impl_dirs":  ["app", "lib", "db/migrate"], // the "implementation surface" the gates care about
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    "ui_dirs":    ["app/views", "app/controllers"], // subset whose change should ship an operator test
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    "test_dir":   "test",                       // where unit/integration tests live
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    "operator_test_dir": "test/system",         // where operator/e2e/journey tests live ("" = none)
+<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    "test_command": "auto",                     // how to run the suite ("auto" = detect, "" = unknown)
+<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    "test_runners": ["make check"],             // optional: more commands that count as a test run
+<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>    "test_timeout_sec": 600,                    // optional: kill a gate test run after this long
+<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    "test_lock_wait_sec": 600,                  // optional: how long to wait for another session's run
+<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    "agents_bundle": {                          // optional: default agent bundle for /harness:agents
+<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>      "repo": "octanelabsdev/rails-agents",     //   owner/name slug or git URL
+<a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>      "glob": ["rails-*.md", "dhh-code-reviewer.md"] // which files in the bundle are agents
+<a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>    }
+<a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a>  }
+<a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a>}
 </code></pre></div>
 <h3 id="field-semantics">Field semantics<a class="headerlink" href="#field-semantics" title="Permanent link">&para;</a></h3>
 <ul>
@@ -1127,6 +1132,10 @@ inert.</p>
   so an explicit <code>bin/ci</code> stays <code>bin/ci</code>. <code>"auto"</code> on a stack with no resolver blocks every Stop as a
   SETUP ERROR rather than skip the tests. <code>/harness:doctor</code> prints the command the gate will run and
   flags an explicit Rails command that doesn't match the repo's suite.</li>
+<li><strong><code>test_runners</code></strong> (optional) — commands that count as a test run besides <code>test_command</code>, matched as
+  whole words at the start of a Bash command (<code>pytest</code> matches <code>pytest tests/x</code>, not <code>pytest-watch</code>).
+  The stack preset's list is always included, read by <code>stack.name</code>, so a <code>harness.json</code> written before
+  the key existed still gets it; the repo's own list adds to it.</li>
 <li><strong><code>test_timeout_sec</code></strong> / <strong><code>test_lock_wait_sec</code></strong> (optional, whole seconds, default 600 each) — the
   verification gate runs <code>test_command</code> under a repo-wide lock so concurrent sessions don't share the
   test database mid-run. The first kills a run that takes longer; the second is how long to wait for
@@ -1144,6 +1153,16 @@ inert.</p>
   green <code>test_command</code> run for the tree being shipped, and runs the suite itself when there isn't one.
   It uses the same <code>.claude/.verification-warn</code> downgrade. (The <code>harness_bootstrap</code> hook
   has no toggle — it only acts when there's no config yet; see <a href="../components/">components.md</a>.)</li>
+<li><strong><code>guardrails_gate.prod_commands</code></strong> / <strong><code>guardrails_gate.prod_defaults</code></strong> (optional) — a Bash
+  command that reaches a remote environment waits for the guardrails skill, like a first edit (see
+  <a href="../components/">components.md</a>). The default list covers kamal, fly, heroku, cap, terraform/tofu and
+  kubectl subcommands that run code remotely or change state; read-only ones (<code>kamal app logs</code>,
+  <code>kubectl get</code>, <code>terraform plan</code>) aren't in it. <code>prod_commands</code> adds extended regular expressions,
+  matched at the start of each command segment after <code>sudo</code>, <code>VAR=value</code>, <code>bundle exec</code>, <code>npx</code> and a
+  path such as <code>bin/</code>; a space matches any run of spaces. Use it for what only the repo knows, such as
+  <code>ssh prod-db</code> or <code>psql .*prod</code>. <code>aws</code>, <code>gcloud</code> and <code>az</code> aren't in the defaults, because telling
+  their reads from their writes would need a list per service. <code>prod_defaults: false</code> drops the
+  default list.</li>
 <li><strong><code>context_warning.steps</code></strong> (optional) — the context sizes, in tokens, at which the context warning
   fires once each. <code>HARNESS_CONTEXT_STEPS</code> (a comma list) in the environment overrides it, which suits
   a per-user preference better than a committed file. Unset, it is 100000, 150000, 250000. Each value
