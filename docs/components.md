@@ -222,8 +222,8 @@ reminder: read `DEBUG.md`, start from the run's output (the redirect target the 
 shell command such as `cat`), a test run (`test_command` or a stack `test_runners` command) is
 **denied**, up to three times per red run. Reading logs and code is never refused. A red run from
 before the context's first tool call doesn't count, and compaction re-arms a pending one. This needs
-the commit gate on and a `test_command` or `test_runners` for the stack; without them no run is
-recorded. Text the agent writes without calling a tool can't be gated, so a guess in chat only meets
+the commit gate on and a `test_command`; without them no run is recorded, and `/harness:doctor` says
+so. Text the agent writes without calling a tool can't be gated, so a guess in chat only meets
 the reminder at the next tool call.
 
 Why it exists: in harness-bench runs, a third of agents never loaded guardrails despite the
