@@ -199,6 +199,11 @@ through, so an agent that can't load the skill is never stuck. (A single deny wa
 retried straight through it in 4 of 29 bench runs.) The gate notices the skill load from the `Skill` call itself, so it
 works in headless runs with no saved transcript (`claude -p --no-session-persistence`).
 
+A subagent has to load the skill itself. Claude Code gives a subagent's hooks the parent's
+`transcript_path`, so the gate reads the subagent's own transcript (`<session>/subagents/agent-<id>.jsonl`)
+instead. The parent loading guardrails doesn't open a subagent's gate, because the subagent's context
+never saw CODE.md.
+
 Compaction resets the gate. Compacting drops the skill from context, so after a `/compact` or an
 auto-compact the main agent's next edit waits for the skill again, with a fresh count of three denies.
 A guardrails Skill call from before the last compaction no longer counts. Reading `CODE.md` (with
