@@ -1339,9 +1339,10 @@
 
 
 <h1 id="components-hooks-skills">Components: hooks &amp; skills<a class="headerlink" href="#components-hooks-skills" title="Permanent link">&para;</a></h1>
-<p>The harness ships <strong>hooks</strong> (run by the environment) and <strong>skills</strong> (invoked by the model). Five
-hooks are toggled per project in <code>.claude/harness.json</code>; the auto-bootstrap hook has no toggle (it
-runs before any config exists). Skills come with the plugin.</p>
+<p>The harness ships <strong>hooks</strong> (run by the environment) and <strong>skills</strong> (invoked by the model). Seven
+hooks are toggled per project in <code>.claude/harness.json</code>, plus the opt-in <code>review_gate</code> layer of the
+Stop hook; the auto-bootstrap hook has no toggle (it runs before any config exists). Skills come with
+the plugin.</p>
 <h2 id="hooks">Hooks<a class="headerlink" href="#hooks" title="Permanent link">&para;</a></h2>
 <h3 id="auto-bootstrap-harness_bootstrap-sessionstart-hook">Auto-bootstrap (<code>harness_bootstrap</code>) — SessionStart hook<a class="headerlink" href="#auto-bootstrap-harness_bootstrap-sessionstart-hook" title="Permanent link">&para;</a></h3>
 <p>Closes the "installed but does nothing" gap: a plugin has no install-time hook, so the first session
@@ -1369,9 +1370,11 @@ directive so the model invokes the right skill <em>on its own</em> the moment a 
 (each playbook's trigger: before a first edit, on a failed command, before claiming done, on a
 language trap, calling a path live or sizing its cost, concluding code is wrong or planning on
 external behavior, following existing code as the pattern, planning or adding beyond the ask),
-<code>product-manager</code> (deciding
-what's next / triaging / routing ready work), <code>story-writer</code> (writing or refining a story). It changes
-model behavior only; a hook cannot call a skill itself.</p>
+<code>product-manager</code> (deciding what's next / triaging / routing ready work), <code>story-writer</code> (writing or
+refining a story), <code>operator-tests</code> (before writing tests for an operator-facing change, and before
+calling it done), <code>rca</code> (when a feature or fix is finished, or after a correction) and <code>voice</code>
+(before drafting a message the user sends under their own name). It changes model behavior only; a
+hook cannot call a skill itself.</p>
 <p>Fires once per session at <code>SessionStart</code> with the <strong>full</strong> directive. (It previously also fired a
 terse reminder on every <code>UserPromptSubmit</code>; that was dropped — the per-prompt injection added up over
 a long session, and the SessionStart directive plus the auto-listed skills carry the reminder.) Shown
@@ -1548,7 +1551,7 @@ SessionStart nudge. They edited through <code>sed -i</code> and heredocs, where 
 they were the runs that took the bait. <strong>On</strong> by default; set <code>components.guardrails_gate</code> to <code>false</code>
 to turn it off.</p>
 <blockquote>
-<p>Both gates read the <em>stack profile</em>, so "implementation surface" and "operator test" mean whatever
+<p>The gates read the <em>stack profile</em>, so "implementation surface" and "operator test" mean whatever
 your stack says — see <a href="../configuration/">configuration.md</a>.</p>
 </blockquote>
 <h2 id="skills">Skills<a class="headerlink" href="#skills" title="Permanent link">&para;</a></h2>
@@ -1672,7 +1675,10 @@ turns it off.</p>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>   guardrails ──── loaded at each risk point ── your BYO agents implement
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>        │                                          │
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>        ▼                                          ▼
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a> pipeline gate (before edits)          verification gate (at Stop) → review + operator test
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a> guardrails gate + pipeline gate        verification gate (at Stop) → review + operator test
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a> (before edits)                                    │
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>                                                   ▼
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>                                        commit gate (commit / push / PR) → rca
 </code></pre></div>
 
 

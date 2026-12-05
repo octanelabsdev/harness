@@ -1047,9 +1047,15 @@ stronger in combination.</p>
      harness config + stack, and your BYO agent count).</li>
 <li><strong>Stop verification gate</strong> — when a turn ends with implementation code changed, warns if a
      UI/impl change lacks an operator-journey test or if no review was recorded.</li>
+<li><strong>PreToolUse pipeline gate</strong> — before an edit to the implementation surface, requires a
+     Definition-of-Ready story (or an explicit small-fix escape hatch).</li>
+<li><strong>Commit gate</strong> — a commit, push or PR that touches the implementation surface needs a green
+     <code>test_command</code> run on the exact tree being shipped.</li>
+<li><strong>Guardrails gate</strong> — the first edit in a session or subagent waits until the guardrails skill
+     is loaded; a red test run waits until DEBUG is read.</li>
 <li>
-<p><strong>PreToolUse pipeline gate</strong> — before an edit to the implementation surface, requires a
-     Definition-of-Ready story (or an explicit small-fix escape hatch).</p>
+<p><strong>Skill nudge, context warning, auto-bootstrap</strong> — tell the model which skill fits which moment,
+     warn as the context grows, and write a config on the first session in an unconfigured repo.</p>
 </li>
 <li>
 <p><strong>Guardrails</strong> (a skill) — eight short, event-triggered playbooks the model reads the moment a
@@ -1065,6 +1071,8 @@ stronger in combination.</p>
    <code>product-manager</code> prioritizes from real signals and stamps the token that authorizes the build.</p>
 </li>
 </ol>
+<p>Alongside them, more skills cover the rest of the job: <code>operator-tests</code>, <code>blind-review</code>, <code>rca</code>,
+<code>bookshelf</code> and <code>voice</code> (see <a href="../components/#skills">Components</a>).</p>
 <p>Riding on top: <strong>your agents</strong> (BYO), which the harness is deliberately agnostic about.</p>
 <h2 id="plugin-config-why-the-split">Plugin + config: why the split<a class="headerlink" href="#plugin-config-why-the-split" title="Permanent link">&para;</a></h2>
 <p>Claude Code plugins install wholesale and are portable (they reference <code>${CLAUDE_PLUGIN_ROOT}</code>, not

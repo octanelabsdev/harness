@@ -1178,20 +1178,23 @@ only files it touches are under <code>.claude/</code>.</p>
 <p>Run with no flags and it prompts for:
 - <strong>Stack</strong> — <code>rails</code>, <code>node</code>, <code>python</code>, <code>go</code>, <code>generic</code>, or <code>custom</code> (you'll be asked for impl
   dirs, UI dirs, test dir, operator/e2e test dir, and test command).
-- <strong>Components</strong> — activate the session banner / verification gate / pipeline gate (default: all).
+- <strong>Components</strong> — activate the session banner, skill nudge, context warning, verification gate and
+  pipeline gate (default: all five), and the opt-in review gate. The commit gate follows the
+  verification gate, and the guardrails gate is on unless you turn it off in <code>.claude/harness.json</code>.
 - <strong>Global ruleset</strong> — whether to install the generic <code>global-CLAUDE.md</code> into your config home
   (skips if one already exists — it never overwrites).</p>
 <h2 id="flags-scriptable-ci">Flags (scriptable / CI)<a class="headerlink" href="#flags-scriptable-ci" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>./install.sh [TARGET]
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  --stack NAME          rails | node | python | go | generic | &lt;path-to-custom.json&gt;
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  --components LIST      comma list of: session_banner,verification_gate,pipeline_gate  (default: all)
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>  --local               enablement/config in settings.local.json (just you) instead of committed settings.json
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  --no-plugin           only write .claude/harness.json; don't touch settings
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  --ref REF             pin the marketplace to this tag/branch (default: v&lt;plugin.json version&gt;)
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  --sha SHA             also record this commit sha (note: only the ref is enforced via settings→startup)
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>  --no-sha              don't auto-resolve a commit sha for a version-tag ref (ref only)
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>  --global              also install the generic global-CLAUDE.md into your config home
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>  --yes, -y             accept defaults, no prompts
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  --components LIST     comma list of: session_banner,skill_nudge,context_warning,verification_gate,
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>                        pipeline_gate,review_gate  (default: the first five; review_gate is opt-in)
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  --local               enablement/config in settings.local.json (just you) instead of committed settings.json
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  --no-plugin           only write .claude/harness.json; don't touch settings
+<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  --ref REF             pin the marketplace to this tag/branch (default: v&lt;plugin.json version&gt;)
+<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a>  --sha SHA             also record this commit sha (note: only the ref is enforced via settings→startup)
+<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a>  --no-sha              don't auto-resolve a commit sha for a version-tag ref (ref only)
+<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a>  --global              also install the generic global-CLAUDE.md into your config home
+<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a>  --yes, -y             accept defaults, no prompts
 </code></pre></div>
 <p>Examples:
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># non-interactive, Rails, all gates, committed enablement:</span>
@@ -1262,7 +1265,8 @@ bootstraps itself the first time you open a session in an unconfigured project:<
 <li><strong>Only when needed</strong> — it no-ops if <code>.claude/harness.json</code> already exists (it never clobbers your
   config) and only runs inside a git repo.</li>
 <li><strong>Stack-detected</strong> — Rails / Node / Python / Go from on-disk markers, else generic.</li>
-<li><strong>Safe defaults</strong> — all components on, both gates in <strong>warn</strong> mode (nothing blocks yet).</li>
+<li><strong>Safe defaults</strong> — all components on; the pipeline, verification and commit gates in <strong>warn</strong>
+  mode. The guardrails gate still holds the first edit until the skill is loaded.</li>
 <li><strong>Announced</strong> — the SessionStart banner tells you it happened and names the detected stack.</li>
 <li><strong><code>.claude/harness.json</code> only</strong> — it never touches committed <code>settings.json</code>; team enablement stays
   a deliberate act (<code>/harness:init</code> or this installer).</li>

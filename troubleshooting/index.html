@@ -1293,8 +1293,10 @@ ignores the marketplace everywhere. Remove <code>ref</code> and <code>sha</code>
 that user entry when run from a worktree whose project settings file isn't tracked.</p>
 <h2 id="gates-arent-firing">Gates aren't firing<a class="headerlink" href="#gates-arent-firing" title="Permanent link">&para;</a></h2>
 <ul>
-<li>Check <code>.claude/harness.json</code> → <code>components</code>: the gate must be <code>true</code>. The two gates default <strong>off</strong>
-  when unconfigured.</li>
+<li>Check <code>.claude/harness.json</code> → <code>components</code>: the gate must be <code>true</code>. <code>verification_gate</code>,
+  <code>pipeline_gate</code> and <code>review_gate</code> default <strong>off</strong> when the key is missing; <code>commit_gate</code> follows
+  <code>verification_gate</code>. (A repo with no <code>harness.json</code> at all gets
+  <a href="../configuration/#no-config-the-implicit-profile">the implicit profile</a>.)</li>
 <li>Check the path you edited is under <code>stack.impl_dirs</code> — only the implementation surface is gated.</li>
 <li>Confirm <code>jq</code> is installed (the hooks parse config with it).</li>
 </ul>
@@ -1306,7 +1308,8 @@ placeholder so new files show individually.</p>
 <h2 id="hooks-seem-to-fire-twice">Hooks seem to fire twice<a class="headerlink" href="#hooks-seem-to-fire-twice" title="Permanent link">&para;</a></h2>
 <p>You probably have hooks in <strong>both</strong> a committed <code>settings.json</code> <em>and</em> the plugin (or an old
 <code>$HOME</code>-path hook left behind). Remove the old <code>"hooks"</code> block from <code>settings.json</code>; the plugin
-provides them. (This is exactly the migration the harness replaces — see the project's cleanup notes.)</p>
+provides them. <code>tools/migrate_legacy.sh</code> finds and removes the old block (see
+<a href="../install/#migrating-off-a-legacy-pre-plugin-install">Install</a>).</p>
 <h2 id="a-teammate-checked-out-the-repo-and-nothing-happened">A teammate checked out the repo and nothing happened<a class="headerlink" href="#a-teammate-checked-out-the-repo-and-nothing-happened" title="Permanent link">&para;</a></h2>
 <p>Enabling a plugin per-project takes effect when they <strong>trust the folder</strong> and restart. If you used
 <code>--local</code>, the enablement is in your gitignored <code>settings.local.json</code> and teammates won't get it —
@@ -1325,8 +1328,9 @@ Re-link them (see <a href="../agents/">agents.md</a>).</p>
 <h2 id="i-want-the-gates-to-actually-block-not-warn">I want the gates to actually block, not warn<a class="headerlink" href="#i-want-the-gates-to-actually-block-not-warn" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Pipeline gate: <code>touch .claude/.pipeline-block</code>.</li>
-<li>Verification gate: edit <code>hooks/verification_gate.sh</code> per the note at its tail (swap <code>exit 0</code> for
-  <code>exit 2</code> when warnings exist). Promote only after the warn phase is quiet on false positives.</li>
+<li>Verification and commit gates: they block on a red <code>test_command</code> by default. If they only warn,
+  a <code>.claude/.verification-warn</code> marker is in place (auto-bootstrap writes one); delete it once the
+  warn phase is quiet on false positives.</li>
 </ul>
 <h2 id="the-verification-gate-says-unverified-or-setup-error">The verification gate says UNVERIFIED or SETUP ERROR<a class="headerlink" href="#the-verification-gate-says-unverified-or-setup-error" title="Permanent link">&para;</a></h2>
 <p>The suite didn't run to completion, so the gate refuses to pass it.

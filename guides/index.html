@@ -1006,11 +1006,13 @@ doesn't match the size of the change gets skipped, and a skipped gate teaches ev
 <p><strong>These run on their own; you only notice them:</strong></p>
 <ul>
 <li><strong>Session banner</strong>: what's actually configured, at the start of every session.</li>
-<li><strong>Guardrails</strong>: short checklists Claude loads before an edit, after a failure and before saying "done".</li>
+<li><strong>Guardrails</strong>: short checklists Claude loads before an edit, after a failure and before saying "done".
+  The guardrails gate holds Claude's first edit until they're loaded.</li>
 <li><strong>Pipeline gate</strong>: warns (or blocks) when feature code changes without a ready story or a small-fix
   marker.</li>
 <li><strong>Stop gate</strong>: runs your tests at the end of every turn that changed code. A red suite keeps the turn
   going.</li>
+<li><strong>Commit gate</strong>: a commit, push or PR needs a green test run on the exact code being shipped.</li>
 <li><strong>Review gate</strong> (if on): a turn can't end without a passing review of the current code.</li>
 </ul>
 <p><strong>Your override:</strong> <code>touch .claude/.verification-warn</code> turns the Stop gate into a warning for this

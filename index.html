@@ -997,9 +997,13 @@ a standard:</p>
 <ul>
 <li>a <strong>SessionStart banner</strong> that reports <em>environment-verified</em> state (not the model's memory),</li>
 <li>a <strong>verification gate</strong> that won't let a turn end claiming success without evidence,</li>
+<li>a <strong>commit gate</strong> that won't let a commit, push or PR through without a green test run on that tree,</li>
 <li>a <strong>pipeline gate</strong> that keeps feature work flowing through a Definition-of-Ready story,</li>
+<li>a <strong>guardrails gate</strong> that holds the first edit until the guardrails checklists are loaded,</li>
 <li><strong>guardrails</strong> — short checklists the model reads at the exact moment a known mistake is about to happen,</li>
-<li>a <strong>PM pipeline</strong> (story-writer → DoR gate → product-manager) so work is ready before it's built.</li>
+<li>a <strong>PM pipeline</strong> (story-writer → DoR gate → product-manager) so work is ready before it's built,</li>
+<li>skills for the rest of the job: operator tests, a blind review, a post-feature RCA, a reference
+  bookshelf, and messages drafted in your voice.</li>
 </ul>
 <p>Most harnesses are welded to one framework. This one isn't: every stack-specific detail lives in a
 <strong>stack profile</strong> you pick at install time, so the same hooks work for Rails, Node, Python, Go, or
