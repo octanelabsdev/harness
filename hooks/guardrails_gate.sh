@@ -256,6 +256,10 @@ loaded_since_compaction() {
         (.name == "Bash" and ((.input.command // "") | test("guardrails/(references/)?CODE\\.md"))))))' >/dev/null 2>&1
 }
 transcript=$(field .transcript_path)
+# A subagent's hooks get the parent's transcript; the parent loading the skill says nothing about the
+# subagent's context, so read the subagent's own transcript instead.
+agent=$(field .agent_id | tr -cd 'A-Za-z0-9_-')
+[ -n "$agent" ] && [ -n "$transcript" ] && transcript="${transcript%.jsonl}/subagents/agent-$agent.jsonl"
 [ -n "$transcript" ] && [ -f "$transcript" ] && loaded_since_compaction "$transcript" && exit 0
 
 # The fourth attempt goes through, so an agent that can't load the skill isn't stuck.
