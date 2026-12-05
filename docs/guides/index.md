@@ -26,10 +26,12 @@ Bigger than one story? Split it into stories, one per piece you could ship on it
 
 - **Session banner**: what's actually configured, at the start of every session.
 - **Guardrails**: short checklists Claude loads before an edit, after a failure and before saying "done".
+  The guardrails gate holds Claude's first edit until they're loaded.
 - **Pipeline gate**: warns (or blocks) when feature code changes without a ready story or a small-fix
   marker.
 - **Stop gate**: runs your tests at the end of every turn that changed code. A red suite keeps the turn
   going.
+- **Commit gate**: a commit, push or PR needs a green test run on the exact code being shipped.
 - **Review gate** (if on): a turn can't end without a passing review of the current code.
 
 **Your override:** `touch .claude/.verification-warn` turns the Stop gate into a warning for this

@@ -18,6 +18,12 @@ stronger in combination.
      UI/impl change lacks an operator-journey test or if no review was recorded.
    - **PreToolUse pipeline gate** — before an edit to the implementation surface, requires a
      Definition-of-Ready story (or an explicit small-fix escape hatch).
+   - **Commit gate** — a commit, push or PR that touches the implementation surface needs a green
+     `test_command` run on the exact tree being shipped.
+   - **Guardrails gate** — the first edit in a session or subagent waits until the guardrails skill
+     is loaded; a red test run waits until DEBUG is read.
+   - **Skill nudge, context warning, auto-bootstrap** — tell the model which skill fits which moment,
+     warn as the context grows, and write a config on the first session in an unconfigured repo.
 
 3. **Guardrails** (a skill) — eight short, event-triggered playbooks the model reads the moment a
    known failure pattern is about to happen: `CODE` (before the first edit — trace a user-visible change from its entrypoint, not from where a ticket says it lives), `DEBUG` (a failed
@@ -29,6 +35,9 @@ stronger in combination.
 4. **The PM pipeline** (two skills + a lint) — `story-writer` turns a requirement into a
    Definition-of-Ready card (never inventing boundaries; running a deterministic DoR lint), and
    `product-manager` prioritizes from real signals and stamps the token that authorizes the build.
+
+Alongside them, more skills cover the rest of the job: `operator-tests`, `blind-review`, `rca`,
+`bookshelf` and `voice` (see [Components](components.md#skills)).
 
 Riding on top: **your agents** (BYO), which the harness is deliberately agnostic about.
 

@@ -1,8 +1,9 @@
 # Components: hooks & skills
 
-The harness ships **hooks** (run by the environment) and **skills** (invoked by the model). Five
-hooks are toggled per project in `.claude/harness.json`; the auto-bootstrap hook has no toggle (it
-runs before any config exists). Skills come with the plugin.
+The harness ships **hooks** (run by the environment) and **skills** (invoked by the model). Seven
+hooks are toggled per project in `.claude/harness.json`, plus the opt-in `review_gate` layer of the
+Stop hook; the auto-bootstrap hook has no toggle (it runs before any config exists). Skills come with
+the plugin.
 
 ## Hooks
 
@@ -35,9 +36,11 @@ directive so the model invokes the right skill *on its own* the moment a trigger
 (each playbook's trigger: before a first edit, on a failed command, before claiming done, on a
 language trap, calling a path live or sizing its cost, concluding code is wrong or planning on
 external behavior, following existing code as the pattern, planning or adding beyond the ask),
-`product-manager` (deciding
-what's next / triaging / routing ready work), `story-writer` (writing or refining a story). It changes
-model behavior only; a hook cannot call a skill itself.
+`product-manager` (deciding what's next / triaging / routing ready work), `story-writer` (writing or
+refining a story), `operator-tests` (before writing tests for an operator-facing change, and before
+calling it done), `rca` (when a feature or fix is finished, or after a correction) and `voice`
+(before drafting a message the user sends under their own name). It changes model behavior only; a
+hook cannot call a skill itself.
 
 Fires once per session at `SessionStart` with the **full** directive. (It previously also fired a
 terse reminder on every `UserPromptSubmit`; that was dropped — the per-prompt injection added up over
@@ -242,7 +245,7 @@ SessionStart nudge. They edited through `sed -i` and heredocs, where no file-too
 they were the runs that took the bait. **On** by default; set `components.guardrails_gate` to `false`
 to turn it off.
 
-> Both gates read the *stack profile*, so "implementation surface" and "operator test" mean whatever
+> The gates read the *stack profile*, so "implementation surface" and "operator test" mean whatever
 > your stack says — see [configuration.md](configuration.md).
 
 ## Skills
@@ -342,5 +345,8 @@ story-writer → DoR lint → product-manager ─ writes .claude/current-story.y
    guardrails ──── loaded at each risk point ── your BYO agents implement
         │                                          │
         ▼                                          ▼
- pipeline gate (before edits)          verification gate (at Stop) → review + operator test
+ guardrails gate + pipeline gate        verification gate (at Stop) → review + operator test
+ (before edits)                                    │
+                                                   ▼
+                                        commit gate (commit / push / PR) → rca
 ```
