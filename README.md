@@ -22,10 +22,14 @@ that holds it to a standard:
 
 - a **SessionStart banner** that reports *environment-verified* state (not the model's memory),
 - a **verification gate** that won't let a turn end claiming success without evidence,
+- a **commit gate** that won't let a commit, push or PR through without a green test run on that tree,
 - a **pipeline gate** that keeps feature work flowing through a Definition-of-Ready story,
+- a **guardrails gate** that holds the first edit until the guardrails checklists are loaded,
 - **guardrails** — short checklists the model reads at the exact moment a known mistake is about
   to happen,
-- a **PM pipeline** (story-writer → DoR gate → product-manager) so work is ready before it's built.
+- a **PM pipeline** (story-writer → DoR gate → product-manager) so work is ready before it's built,
+- skills for the rest of the job: operator tests, a blind review, a post-feature RCA, a reference
+  bookshelf, and messages drafted in your voice.
 
 Most harnesses are welded to one framework. This one isn't: every stack-specific detail lives in a
 **stack profile** you pick at install time, so the same hooks work for Rails, Node, Python, Go, or
@@ -45,11 +49,13 @@ The harness ships **zero agents**. Bring your own — or use an example bundle l
 ## What's inside
 
 - **Hooks** (`hooks/`) — `harness_bootstrap` (auto-writes `.claude/harness.json` on first session),
-  `session_start_banner`, `skill_nudge`, `context_warning`, `verification_gate`, `pipeline_gate`. Portable
+  `session_start_banner`, `skill_nudge`, `context_warning`, `verification_gate`, `commit_gate`,
+  `pipeline_gate`, `guardrails_gate`. Portable
   (`${CLAUDE_PLUGIN_ROOT}`), config-driven (the three informational hooks default on, and
   `context_warning` warns once each at 100K, 150K and 250K tokens of context; the enforcing
   gates default off — when on, the pipeline gate warns, the verification gate blocks on a failing
-  `test_command`, and its opt-in `review_gate` blocks unless a verified blind-review artifact exists).
+  `test_command`, the commit gate follows it, and its opt-in `review_gate` blocks unless a verified
+  blind-review artifact exists; the guardrails gate is on by default).
 - **Commands** (`commands/`) — `/harness:init` ((re)configure a project via the installer),
   `/harness:agents` (bring your stack's agent bundle into `.claude/agents/`), `/harness:status`
   (inventory of what's loaded/configured), `/harness:doctor` (health check — exits non-zero on a gap),
@@ -149,7 +155,7 @@ HARNESS CHECK (SessionStart hook — environment-verified, not model memory):
 - **[docs/concepts.md](docs/concepts.md)** — the architecture, the plugin+config split, the security model.
 - **[docs/install.md](docs/install.md)** — install in depth: interactive, flags, scopes, CI, updating, uninstalling.
 - **[docs/configuration.md](docs/configuration.md)** — `.claude/harness.json`, components, stack profiles (presets + custom).
-- **[docs/components.md](docs/components.md)** — the four hooks and four skills, in detail; warn → block.
+- **[docs/components.md](docs/components.md)** — every hook and skill, in detail; warn → block.
 - **[docs/agents.md](docs/agents.md)** — bring-your-own agents: adding, overriding, authoring, the rails-agents example.
 - **[docs/troubleshooting.md](docs/troubleshooting.md)** — FAQ and fixes.
 
@@ -194,11 +200,11 @@ chmod +x .git/hooks/pre-push
 `Docs-Not-Needed: <reason>`.
 
 **Publish the docs after every release.** Merged markdown isn't published until the site is
-redeployed. From an up-to-date `main`, after tagging:
+redeployed. `tools/release.sh` deploys them as part of the release. To redeploy by hand (a docs-only
+change between releases), from a worktree of an up-to-date `origin/main`:
 
 ```sh
-pip install -r requirements-docs.txt
-mkdocs gh-deploy --strict -m "Deploy docs {sha} for vX.Y.Z"
+uvx --with-requirements requirements-docs.txt mkdocs gh-deploy --strict -m "Deploy docs {sha}"
 ```
 
 A release isn't done until [harness.octanelabs.dev](https://harness.octanelabs.dev) matches the tag.

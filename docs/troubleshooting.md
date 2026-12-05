@@ -25,8 +25,10 @@ ignores the marketplace everywhere. Remove `ref` and `sha` from that user entry,
 that user entry when run from a worktree whose project settings file isn't tracked.
 
 ## Gates aren't firing
-- Check `.claude/harness.json` → `components`: the gate must be `true`. The two gates default **off**
-  when unconfigured.
+- Check `.claude/harness.json` → `components`: the gate must be `true`. `verification_gate`,
+  `pipeline_gate` and `review_gate` default **off** when the key is missing; `commit_gate` follows
+  `verification_gate`. (A repo with no `harness.json` at all gets
+  [the implicit profile](configuration.md#no-config-the-implicit-profile).)
 - Check the path you edited is under `stack.impl_dirs` — only the implementation surface is gated.
 - Confirm `jq` is installed (the hooks parse config with it).
 
@@ -39,7 +41,8 @@ placeholder so new files show individually.
 ## Hooks seem to fire twice
 You probably have hooks in **both** a committed `settings.json` *and* the plugin (or an old
 `$HOME`-path hook left behind). Remove the old `"hooks"` block from `settings.json`; the plugin
-provides them. (This is exactly the migration the harness replaces — see the project's cleanup notes.)
+provides them. `tools/migrate_legacy.sh` finds and removes the old block (see
+[Install](install.md#migrating-off-a-legacy-pre-plugin-install)).
 
 ## A teammate checked out the repo and nothing happened
 Enabling a plugin per-project takes effect when they **trust the folder** and restart. If you used
@@ -62,8 +65,9 @@ Re-link them (see [agents.md](agents.md)).
 
 ## I want the gates to actually block, not warn
 - Pipeline gate: `touch .claude/.pipeline-block`.
-- Verification gate: edit `hooks/verification_gate.sh` per the note at its tail (swap `exit 0` for
-  `exit 2` when warnings exist). Promote only after the warn phase is quiet on false positives.
+- Verification and commit gates: they block on a red `test_command` by default. If they only warn,
+  a `.claude/.verification-warn` marker is in place (auto-bootstrap writes one); delete it once the
+  warn phase is quiet on false positives.
 
 ## The verification gate says UNVERIFIED or SETUP ERROR
 The suite didn't run to completion, so the gate refuses to pass it.

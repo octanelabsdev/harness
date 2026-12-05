@@ -25,7 +25,9 @@ only files it touches are under `.claude/`.
 Run with no flags and it prompts for:
 - **Stack** — `rails`, `node`, `python`, `go`, `generic`, or `custom` (you'll be asked for impl
   dirs, UI dirs, test dir, operator/e2e test dir, and test command).
-- **Components** — activate the session banner / verification gate / pipeline gate (default: all).
+- **Components** — activate the session banner, skill nudge, context warning, verification gate and
+  pipeline gate (default: all five), and the opt-in review gate. The commit gate follows the
+  verification gate, and the guardrails gate is on unless you turn it off in `.claude/harness.json`.
 - **Global ruleset** — whether to install the generic `global-CLAUDE.md` into your config home
   (skips if one already exists — it never overwrites).
 
@@ -34,7 +36,8 @@ Run with no flags and it prompts for:
 ```
 ./install.sh [TARGET]
   --stack NAME          rails | node | python | go | generic | <path-to-custom.json>
-  --components LIST      comma list of: session_banner,verification_gate,pipeline_gate  (default: all)
+  --components LIST     comma list of: session_banner,skill_nudge,context_warning,verification_gate,
+                        pipeline_gate,review_gate  (default: the first five; review_gate is opt-in)
   --local               enablement/config in settings.local.json (just you) instead of committed settings.json
   --no-plugin           only write .claude/harness.json; don't touch settings
   --ref REF             pin the marketplace to this tag/branch (default: v<plugin.json version>)
@@ -107,7 +110,8 @@ bootstraps itself the first time you open a session in an unconfigured project:
 - **Only when needed** — it no-ops if `.claude/harness.json` already exists (it never clobbers your
   config) and only runs inside a git repo.
 - **Stack-detected** — Rails / Node / Python / Go from on-disk markers, else generic.
-- **Safe defaults** — all components on, both gates in **warn** mode (nothing blocks yet).
+- **Safe defaults** — all components on; the pipeline, verification and commit gates in **warn**
+  mode. The guardrails gate still holds the first edit until the skill is loaded.
 - **Announced** — the SessionStart banner tells you it happened and names the detected stack.
 - **`.claude/harness.json` only** — it never touches committed `settings.json`; team enablement stays
   a deliberate act (`/harness:init` or this installer).
