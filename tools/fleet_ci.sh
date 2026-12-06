@@ -21,6 +21,8 @@ HERE="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BUSY_PATTERN="(bin/ci|bin/rspec|/rspec|rails test|rake test)([: ]|$)"   # rails test:system too
 BUSY_WAIT="${FLEET_CI_BUSY_WAIT:-1800}"   # seconds to wait for another machine-wide suite
 CI_TIMEOUT="${FLEET_CI_TIMEOUT:-3600}"
+SIGNOFF_WAIT="${FLEET_CI_SIGNOFF_WAIT:-30}"   # seconds to wait for a green run's signoff to reach the PR
+SIGNOFF_POLL="${FLEET_CI_SIGNOFF_POLL:-5}"
 
 [ $# -eq 2 ] || { sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
 BRANCH="$1"; FLEET="$2"
@@ -50,6 +52,11 @@ wait_for_quiet() { # 0 once no other suite runs; 1 if one outlasts BUSY_WAIT; 2 
     [ "$waited" = 0 ] && echo "  … $name: another test suite is running; waiting (up to ${BUSY_WAIT}s)"
     sleep 15; waited=$((waited + 15))
   done
+}
+
+read_signoff() { # read_signoff <worktree> -> the PR's signoff state, "none", or nothing if gh failed
+  (cd "$1" && gh pr view "$BRANCH" --json statusCheckRollup \
+    -q '[.statusCheckRollup[] | select((.context // .name) == "signoff") | (.state // .conclusion)] | first // "none"' 2>/dev/null)
 }
 
 CUR_REPO=""; CUR_WT=""
@@ -104,8 +111,13 @@ ci() { # ci <checkout> <setup>
     --log-copy "$LOGS/$name.log" -- bin/ci) > "$LOGS/$name.tail" 2>&1 < /dev/null
   rc=$?
 
-  signoff="$(cd "$wt" && gh pr view "$BRANCH" --json statusCheckRollup \
-    -q '[.statusCheckRollup[] | select((.context // .name) == "signoff") | (.state // .conclusion)] | first // "none"' 2>/dev/null)"
+  signoff="$(read_signoff "$wt")"
+  # a green bin/ci posts its signoff as it exits, and the PR's check list can lag it by seconds
+  local waited=0
+  while [ "$rc" = 0 ] && [ "$signoff" = none ] && [ "$waited" -lt "$SIGNOFF_WAIT" ]; do
+    sleep "$SIGNOFF_POLL"; waited=$((waited + (SIGNOFF_POLL > 0 ? SIGNOFF_POLL : 1)))
+    signoff="$(read_signoff "$wt")"
+  done
   # run_tests.sh exits 0 green, 1 red, 2 setup error, 3 lock busy, 4 timeout; it copies the full log
   # only when the suite finishes, so a timeout leaves just the tail (its last 200 lines)
   case "$rc" in

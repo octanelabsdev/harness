@@ -198,7 +198,8 @@ than being reused. A failed repo is reported and the rest still run (exit `1`). 
 `jq`, `gh` (authenticated) and, for Ruby repos, `mise`.
 
 **CI for those PRs.** `tools/fleet_ci.sh` runs `bin/ci` on one branch across the same fleet file, one
-suite at a time:
+suite at a time. Each repo needs an executable `bin/ci` that exits non-zero on a red run (Rails 8
+apps ship one; elsewhere, a short script that runs your suite will do):
 
 ```sh
 ~/harness/tools/fleet_ci.sh chore/harness-v0.3.0-1a2b3c4 ~/.config/harness/fleet.txt
@@ -222,7 +223,9 @@ fails the repo rather than skipping it), it:
   stamp it, and removes the worktree and its local branch afterwards, including after Ctrl-C;
 - runs `bin/ci` under the repo's Ruby through `tools/run_tests.sh`, which also waits for the repo's
   own test lock;
-- reports green or red and the PR's `signoff` status, or why the suite didn't run. Logs are kept
+- reports green or red and the PR's `signoff` status, or why the suite didn't run. After a green
+  run it re-reads the status for up to 30 seconds (`FLEET_CI_SIGNOFF_WAIT`), since GitHub can take a
+  few seconds to show the signoff `bin/ci` just posted; `none` means it never arrived. Logs are kept
   and their path printed; a run that times out (after an hour, by default) keeps only its last 200
   lines.
 

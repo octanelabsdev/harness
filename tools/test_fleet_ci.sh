@@ -26,10 +26,15 @@ PROCS="$ROOT/procs"; printf '%s\n' "101 /bin/zsh -l" "102 vim bin/cinema.rb" "10
 BRANCH=chore/harness-v9.9.9-abc1234
 
 BIN="$ROOT/bin"; LOG="$ROOT/calls.log"; mkdir -p "$BIN"; : > "$LOG"
+# gh answers "none" for the first \$GH_LAG "pr view" calls, as GitHub does while a fresh signoff status
+# hasn't reached the PR's check list yet
 cat > "$BIN/gh" <<EOF
 #!/usr/bin/env bash
 echo "gh \$*" >> "$LOG"
-[ "\$1 \$2" = "pr view" ] && echo SUCCESS
+if [ "\$1 \$2" = "pr view" ]; then
+  n=\$(( \$(cat "$ROOT/gh-views" 2>/dev/null || echo 0) + 1 )); echo "\$n" > "$ROOT/gh-views"
+  [ "\$n" -le "\${GH_LAG:-0}" ] && echo none || echo SUCCESS
+fi
 exit 0
 EOF
 cat > "$BIN/mise" <<EOF
@@ -110,6 +115,17 @@ has "$out" "✘ green: couldn't list processes" "process list unavailable -> fai
 rm "$ROOT/pgrep-broken"
 out="$(bash "$FCI" "$BRANCH" "$ROOT/fleet-green" < /dev/null 2>&1)"
 has "$out" "✔ green: bin/ci green" "editor/log processes that merely mention bin/ci or test -> not treated as busy"
+
+echo "signoff read right after the suite:"
+rm -f "$ROOT/gh-views"
+out="$(GH_LAG=2 FLEET_CI_SIGNOFF_WAIT=10 FLEET_CI_SIGNOFF_POLL=0 bash "$FCI" "$BRANCH" "$ROOT/fleet-green" < /dev/null 2>&1)"
+has "$out" "✔ green: bin/ci green, signoff=SUCCESS" "signoff not on the PR yet -> re-read until it shows, not reported as none"
+rm -f "$ROOT/gh-views"
+out="$(GH_LAG=99 FLEET_CI_SIGNOFF_WAIT=0 bash "$FCI" "$BRANCH" "$ROOT/fleet-green" < /dev/null 2>&1)"
+has "$out" "✔ green: bin/ci green, signoff=none" "signoff never posted -> reported as none once the wait runs out"
+printf '%s\n' "$ROOT/red main" > "$ROOT/fleet-red"; rm -f "$ROOT/gh-views"
+out="$(GH_LAG=99 FLEET_CI_SIGNOFF_WAIT=10 FLEET_CI_SIGNOFF_POLL=0 bash "$FCI" "$BRANCH" "$ROOT/fleet-red" < /dev/null 2>&1)"
+[ "$(cat "$ROOT/gh-views")" = 1 ] && ok "red suite -> signoff read once, no wait (a red bin/ci posts none)" || no "red suite read signoff $(cat "$ROOT/gh-views") times"
 
 echo "failures that aren't a red suite:"
 app gone 'exit 0'; rm -rf "$ROOT/gone.git"
