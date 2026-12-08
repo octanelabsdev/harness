@@ -24,6 +24,19 @@
       "description": "pass = no critical findings; changes-requested = at least one critical finding.",
       "enum": ["pass", "changes-requested"]
     },
+    "criteria": {
+      "type": "array",
+      "description": "Spec report only (.claude/.review/spec.json): one answer per acceptance criterion of .claude/current-story.yaml, checked by spec_verify.rb. Every criterion must be answered, and verdict is pass only when all are met and no finding is critical.",
+      "items": {
+        "type": "object",
+        "required": ["index", "status"],
+        "properties": {
+          "index": { "type": "integer", "minimum": 0, "description": "The criterion's position in the card's acceptance_criteria, from 0." },
+          "status": { "type": "string", "enum": ["met", "unmet"] },
+          "evidence": { "type": "string", "description": "Required when met: the file:line in the diff that does it, or the test that proves it. When unmet: what is missing." }
+        }
+      }
+    },
     "findings": {
       "type": "array",
       "description": "Every finding must cite a real changed line: review_verify.sh rejects the artifact if any file:line is not in the current diff.",

@@ -506,6 +506,64 @@ run_stop "$R" false
 [ "$RC" = 0 ] && ok "review_gate + .verification-warn -> warn only (allow)" || no "review warn: expected 0, got $RC"
 rm -rf "$R"
 
+# ---- spec review: with a current story, the review gate also wants a per-criterion spec report ----
+echo "verification_gate (spec review):"
+spec_card() { # a 2-criterion card at $R/.claude/current-story.yaml
+  cat > "$R/.claude/current-story.yaml" <<'YAML'
+id: S1
+title: Foo is set
+budget: S
+source: PRD 1
+operator: admin
+goal: an admin sees foo set to 1
+business_rules: [{ id: BR1, predicate: foo is 1 }, { id: BR2, predicate: foo is shown }]
+acceptance_criteria:
+  - { given: a new app, when: it boots, then: foo is 1, covers: [BR1], outcome_type: rendered }
+  - { given: a new app, when: an admin opens the page, then: they see foo, covers: [BR2], outcome_type: rendered }
+out_of_scope: [changing foo]
+YAML
+}
+spec_ready() { setup_review_repo; spec_card; write_art "$R" "{\"diff_sha\":\"$SHA\",\"base\":\"$(git -C "$R" rev-parse HEAD)\",\"verdict\":\"pass\",\"findings\":[]}"; }
+write_spec() { printf '%s' "$2" > "$1/.claude/.review/spec.json"; }
+crit() { printf '{"index":%s,"status":"%s","evidence":"%s"}' "$1" "$2" "${3-lib/foo.rb:1}"; }
+spec_json() { printf '{"diff_sha":"%s","base":"%s","verdict":"%s","findings":[],"criteria":[%s]}' "$SHA" "$(git -C "$R" rev-parse HEAD)" "$1" "$2"; }
+
+spec_ready
+run_stop "$R" false
+[ "$RC" = 2 ] && grep -q "spec review" <<< "$OUT" && ok "a current story + no spec report -> blocks, naming the spec review" || no "spec missing: expected 2 naming spec review, got $RC: $OUT"
+rm -rf "$R"
+
+spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 met)")"
+run_stop "$R" false
+[ "$RC" = 0 ] && ok "every criterion met, with evidence -> stop allowed" || no "spec pass: expected 0, got $RC: $OUT"
+rm -rf "$R"
+
+spec_ready; write_spec "$R" "$(spec_json changes-requested "$(crit 0 met),$(crit 1 unmet '')")"
+run_stop "$R" false
+[ "$RC" = 2 ] && grep -q "criterion 1" <<< "$OUT" && ok "an unmet criterion -> blocks, naming it" || no "spec unmet: expected 2, got $RC: $OUT"
+rm -rf "$R"
+
+spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met)")"
+run_stop "$R" false
+[ "$RC" = 2 ] && grep -q "criterion 1" <<< "$OUT" && ok "a criterion the report skipped -> blocks" || no "spec coverage: expected 2, got $RC: $OUT"
+rm -rf "$R"
+
+spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 unmet '')")"
+run_stop "$R" false
+[ "$RC" = 2 ] && ok "a 'pass' verdict over an unmet criterion -> blocks" || no "spec inconsistent: expected 2, got $RC: $OUT"
+rm -rf "$R"
+
+spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 met '')")"
+run_stop "$R" false
+[ "$RC" = 2 ] && grep -q "evidence" <<< "$OUT" && ok "a 'met' criterion without evidence -> blocks" || no "spec evidence: expected 2, got $RC: $OUT"
+rm -rf "$R"
+
+spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 met)")"; printf 'x = 2\n' > "$R/lib/foo.rb"
+SHA="$(cd "$R" && bash "$VER" --emit-sha)"; write_art "$R" "{\"diff_sha\":\"$SHA\",\"base\":\"$(git -C "$R" rev-parse HEAD)\",\"verdict\":\"pass\",\"findings\":[]}"
+run_stop "$R" false
+[ "$RC" = 2 ] && grep -q "stale" <<< "$OUT" && ok "a spec report older than the diff -> blocks as stale" || no "spec stale: expected 2, got $RC: $OUT"
+rm -rf "$R"
+
 # ---- review_verify.sh direct (artifact freshness + citations) ----
 echo "review_verify:"
 verify() { VOUT="$(cd "$1" && bash "$VER" 2>&1)"; }   # verify <repo> -> exit code; VOUT = its message
