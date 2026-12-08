@@ -36,6 +36,7 @@ inert.
     "guardrails_gate":   true,   // PreToolUse — first edit waits for the guardrails skill, denied up to 3 times (default on)
     "review_gate":       false   // Stop gate — require a verified blind-review artifact (opt-in, default off)
   },
+  "tracker": "fizzy",                          // fizzy (default), github, jira or local: see .claude/tracker.md
   "context_warning": { "steps": [100000, 150000, 250000] }, // optional: context sizes, in tokens, that warn
   "guardrails_gate": {                          // optional: remote commands that wait for the guardrails skill
     "prod_commands": ["ssh prod-db"],           //   added to the default list
@@ -60,6 +61,15 @@ inert.
 ```
 
 ### Field semantics
+- **`tracker`** — where story cards live: `fizzy` (the default), `github`, `jira` or `local` (the
+  `stories/` files). Set it with `/harness:init --tracker <name>`; a re-run without the flag keeps it.
+  Init also copies that tracker's operations doc to `.claude/tracker.md` if there isn't one. The doc says
+  how story-writer and product-manager create a card, record a "blocked by" edge, compute the frontier
+  (cards ready to start, via `tools/frontier.rb`), label, and close a card. Fill in its project details,
+  such as the board, repo or Jira project key; init never overwrites it. To switch trackers, delete it
+  and re-run. Jira is reached through a Jira connector the user sets up; the harness doesn't install one.
+  Init also creates an empty `GLOSSARY.md` (the DoR lint's _Avoid_ words) and adds one pointer line to
+  `CLAUDE.md` if it exists, but not with `--local`.
 - **`impl_dirs`** — a repo-relative path is "implementation" if it's under any of these. Drives
   *both* gates. Everything else (tests, config, docs, `.claude/`) is never gated.
 - **`ui_dirs`** — a subset of the implementation surface whose change is expected to come with an

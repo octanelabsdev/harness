@@ -128,5 +128,35 @@ APP="$ROOT/symlink/link/app"; git -C "$APP" init -q
 install >/dev/null
 has "$(tool harness_doctor.sh)" "project registered in" "installed via a symlinked path -> doctor finds the registration"
 
+echo "tracker and glossary:"
+
+fresh tracker-default; git -C "$APP" init -q; printf '# App\n' > "$APP/CLAUDE.md"
+out="$(install)"
+[ "$(jq -r .tracker "$APP/.claude/harness.json")" = fizzy ] && ok "no --tracker -> fizzy recorded in harness.json" || no "tracker not fizzy: $(cat "$APP/.claude/harness.json")"
+head -1 "$APP/.claude/tracker.md" | grep -qF "harness tracker: fizzy" && ok "the fizzy tracker doc is copied to .claude/tracker.md" || no "tracker.md missing or wrong"
+grep -qF "_Avoid_:" "$APP/GLOSSARY.md" && ok "an empty GLOSSARY.md with the entry format is created" || no "GLOSSARY.md missing"
+[ "$(grep -c "GLOSSARY.md" "$APP/CLAUDE.md")" = 1 ] && ok "CLAUDE.md gains one glossary line" || no "CLAUDE.md glossary line: $(cat "$APP/CLAUDE.md")"
+echo "## Rider" >> "$APP/GLOSSARY.md"; echo "board: Rides" >> "$APP/.claude/tracker.md"
+out="$(install)"
+grep -qF "## Rider" "$APP/GLOSSARY.md" && grep -qF "board: Rides" "$APP/.claude/tracker.md" && ok "re-run keeps an edited glossary and tracker doc" || no "re-run overwrote an edited file"
+[ "$(grep -c "GLOSSARY.md" "$APP/CLAUDE.md")" = 1 ] && ok "re-run doesn't add the CLAUDE.md line twice" || no "CLAUDE.md line duplicated"
+[ "$(jq -r .tracker "$APP/.claude/harness.json")" = fizzy ] && ok "re-run keeps the recorded tracker" || no "tracker lost on re-run"
+
+fresh tracker-jira; git -C "$APP" init -q
+out="$(install --tracker jira)"
+[ "$(jq -r .tracker "$APP/.claude/harness.json")" = jira ] && head -1 "$APP/.claude/tracker.md" | grep -qF "harness tracker: jira" \
+  && ok "--tracker jira -> recorded and its doc copied" || no "jira tracker: $out"
+[ ! -e "$APP/CLAUDE.md" ] && ok "no CLAUDE.md -> none created" || no "CLAUDE.md was created"
+out="$(install --tracker github)"
+[ "$(jq -r .tracker "$APP/.claude/harness.json")" = github ] && has "$out" "describes jira" "switching tracker keeps the old doc and says so"
+
+fresh tracker-bad; git -C "$APP" init -q
+out="$(install --tracker trello)"; rc=$?
+[ "$rc" = 2 ] && has "$out" "fizzy, github, jira, local" "an unknown tracker exits 2 naming the choices"
+
+fresh tracker-local-scope; git -C "$APP" init -q; printf '# App\n' > "$APP/CLAUDE.md"
+out="$(install --local)"
+[ ! -e "$APP/GLOSSARY.md" ] && [ "$(grep -c GLOSSARY "$APP/CLAUDE.md")" = 0 ] && ok "--local touches no committed project file" || no "--local wrote GLOSSARY.md or CLAUDE.md"
+
 echo
 if [ "$fail" = 0 ]; then echo "OK: install tests passed ($pass)."; else echo "FAIL: $fail install test(s) failed ($pass passed)." >&2; exit 1; fi

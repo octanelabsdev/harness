@@ -303,10 +303,16 @@ story-writer) → record `.claude/current-story.yaml` (which the pipeline gate l
 engineer (BYO agent) → track. Coordinates gates; never bypasses them. Acts on the board with operator
 authority (triage, move, tag, pin, assign, comment — never delete).
 
-**Tracker:** the harness ships with **Fizzy** as the default board MCP (both skills use
-`fizzy_*` read/act tools, with the delete operations withheld by design). It's a default, not a
-requirement — point the operations at whatever tracker MCP your project uses, or run the pipeline
-against a file-backed backlog (`stories/` + `.claude/current-story.yaml`) with no tracker at all.
+It dispatches only from the **frontier**: the cards that pass the DoR lint, aren't done, and wait on
+nothing open. `ruby ${CLAUDE_PLUGIN_ROOT}/tools/frontier.rb stories/` computes it from local cards, and
+`--json -` computes it from any tracker's cards. Dispatch is started by you, never by the skill. A build
+session gets pointers only: the card's path, the decisions it rests on, and the base commit. When the
+work merges, product-manager closes the card and recomputes the frontier.
+
+**Tracker:** `/harness:init --tracker fizzy|github|jira|local` (Fizzy is the default) writes
+`.claude/tracker.md`. The doc says how both skills create, link, find, label and close cards on that
+tracker; see [configuration.md](configuration.md#field-semantics). Fizzy's delete operations stay
+withheld by design. `local` runs the pipeline on the `stories/` files with no tracker at all.
 
 ### `bookshelf`
 Reads your own reference books (EPUBs and PDFs) in place via `${CLAUDE_PLUGIN_ROOT}/tools/tome.sh`, so a
