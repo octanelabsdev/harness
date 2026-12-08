@@ -45,6 +45,7 @@
       ] }
     },
     "budget": { "type": "string", "enum": ["S", "M", "L"], "description": "Required: the size that fits one fresh build session. The context_warning step (first, second, third — 100K/150K/250K tokens by default) at which the building session stops and reports instead of carrying on. A card bigger than L is split, not budgeted." },
+    "status": { "type": "string", "enum": ["open", "done"], "default": "open", "description": "Local tracker only: product-manager sets done when the card's work has merged, which unblocks the cards waiting on it (tools/frontier.rb)." },
     "rejected_solutioning": { "type": "array", "items": { "type": "string" }, "description": "Premature implementation stripped out of the PRD (kept for traceability)." },
     "open_questions": {
       "type": "array",

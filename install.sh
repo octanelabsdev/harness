@@ -22,6 +22,8 @@
 #   --no-sha            don't auto-resolve a commit sha for a version-tag ref (ref only)
 #   --no-mcp            skip MCP wiring (.mcp.json, the user-scope server check, projects.yml registration)
 #   --mcp-download      download any missing MCP guide resources (default: just nudge)
+#   --tracker NAME      fizzy (default), github, jira or local: recorded in .claude/harness.json, with its
+#                       operations doc copied to .claude/tracker.md if there isn't one
 #   --tomes-dir PATH    set env.TOMES_DIR (EPUB/PDF bookshelf) in your config home
 #   --global            also install the generic global-CLAUDE.md into your config home
 #   --migrate           first clean a legacy (pre-plugin) install: committed hooks/settings, symlinked
@@ -36,7 +38,7 @@ ALL_COMPONENTS=(session_banner skill_nudge context_warning verification_gate pip
 . "$BUNDLE/lib/harness_detect.sh"   # harness_detect_stack — shared with the auto-bootstrap hook
 
 # --- args ---
-TARGET=""; STACK=""; COMPONENTS=""; SCOPE="project"; DO_PLUGIN=1; DO_GLOBAL=""; ASSUME_YES=""; PIN_REF=""; PIN_SHA=""; DO_SHA=1; DO_MCP=1; DO_MCP_DOWNLOAD=0; TOMES_VAL=""; DO_MIGRATE=0; MIG_APPLY=0
+TARGET=""; STACK=""; COMPONENTS=""; SCOPE="project"; DO_PLUGIN=1; DO_GLOBAL=""; ASSUME_YES=""; PIN_REF=""; PIN_SHA=""; DO_SHA=1; DO_MCP=1; DO_MCP_DOWNLOAD=0; TOMES_VAL=""; DO_MIGRATE=0; MIG_APPLY=0; TRACKER=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --migrate) DO_MIGRATE=1; shift;;
@@ -53,7 +55,8 @@ while [ "$#" -gt 0 ]; do
     --tomes-dir) TOMES_VAL="$2"; shift 2;;
     --global) DO_GLOBAL=1; shift;;
     --yes|-y) ASSUME_YES=1; shift;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0;;
+    --tracker) TRACKER="$2"; shift 2;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0;;
     -*) echo "unknown flag: $1" >&2; exit 2;;
     *) TARGET="$1"; shift;;
   esac
@@ -61,6 +64,7 @@ done
 TARGET="${TARGET:-$PWD}"
 [ -d "$TARGET" ] || { echo "error: target is not a directory: $TARGET" >&2; exit 1; }
 TARGET="$(cd "$TARGET" && pwd)"
+case "${TRACKER:-fizzy}" in fizzy|github|jira|local) ;; *) echo "error: --tracker must be one of fizzy, github, jira, local (got '$TRACKER')" >&2; exit 2;; esac
 git -C "$TARGET" rev-parse --show-toplevel >/dev/null 2>&1 || echo "note: $TARGET is not a git repo — the hooks use git and will stay inert until it is." >&2
 
 # Pin the marketplace to a release tag (default: v<plugin.json version>) rather than a moving branch. A
@@ -150,8 +154,48 @@ COMPS_JSON="$(jq -n --argjson sb "${ON[session_banner]}" --argjson sn "${ON[skil
 
 # --- 3. write .claude/harness.json ---
 cdir="$TARGET/.claude"; mkdir -p "$cdir"
-jq -n --argjson c "$COMPS_JSON" --argjson s "$STACK_JSON" '{components:$c, stack:$s}' > "$cdir/harness.json"
+# A re-run without --tracker keeps the one recorded; harness.json is otherwise rewritten whole.
+[ -z "$TRACKER" ] && TRACKER="$(jq -r '.tracker // empty' "$cdir/harness.json" 2>/dev/null || true)"
+if [ -z "$TRACKER" ] && [ -z "$ASSUME_YES" ]; then
+  TRACKER="$(ask 'Tracker for story cards — fizzy, github, jira or local [fizzy]: ' fizzy)"
+  case "$TRACKER" in fizzy|github|jira|local) ;; *) echo "error: tracker must be one of fizzy, github, jira, local" >&2; exit 2;; esac
+fi
+TRACKER="${TRACKER:-fizzy}"
+jq -n --argjson c "$COMPS_JSON" --argjson s "$STACK_JSON" --arg t "$TRACKER" '{components:$c, stack:$s, tracker:$t}' > "$cdir/harness.json"
 echo "  wrote .claude/harness.json"
+
+# --- 3b. tracker operations doc and glossary (story-writer and product-manager read both) ---
+if [ ! -f "$cdir/tracker.md" ]; then
+  cp "$BUNDLE/trackers/$TRACKER.md" "$cdir/tracker.md"
+  echo "  wrote .claude/tracker.md ($TRACKER) — fill in its project details"
+else
+  doc_tracker="$(sed -n '1s/.*harness tracker: \([a-z]*\).*/\1/p' "$cdir/tracker.md")"
+  if [ -n "$doc_tracker" ] && [ "$doc_tracker" != "$TRACKER" ]; then
+    echo "  kept .claude/tracker.md, which describes $doc_tracker, not $TRACKER — delete it and re-run to switch" >&2
+  else
+    echo "  kept .claude/tracker.md"
+  fi
+fi
+# GLOSSARY.md and CLAUDE.md are committed project files, so a --local (just you) install leaves them alone.
+if [ "$SCOPE" = project ]; then
+  if [ ! -f "$TARGET/GLOSSARY.md" ]; then
+    cat > "$TARGET/GLOSSARY.md" <<'MD'
+# Glossary
+
+One name for each domain concept, used the same way in cards, code and tests. The DoR lint makes a story
+card that uses an _Avoid_ word NOT-READY. A term is added only when the product owner confirms it, and its
+code location is checked by live introspection. Entry format:
+
+## Term
+One-sentence definition. _Avoid_: synonym, other synonym. Code: where it lives (model, table, route).
+MD
+    echo "  wrote GLOSSARY.md (empty; story-writer proposes terms, you confirm them)"
+  fi
+  if [ -f "$TARGET/CLAUDE.md" ] && ! grep -qF "GLOSSARY.md" "$TARGET/CLAUDE.md"; then
+    printf '\nDomain terms: GLOSSARY.md. Use its terms in cards, code and tests, never its _Avoid_ words.\n' >> "$TARGET/CLAUDE.md"
+    echo "  added the GLOSSARY.md line to CLAUDE.md"
+  fi
+fi
 
 # --- 4. enable the plugin (safe committed reference, or --local) ---
 if [ "$DO_PLUGIN" = 1 ]; then
@@ -310,6 +354,7 @@ cat <<EOF
 ✔ harness wired into $TARGET
   stack       : $(printf '%s' "$STACK_JSON" | jq -r '.name')
   gates active: ${active:-none (all off)}
+  tracker     : $TRACKER (operations in .claude/tracker.md)
   plugin      : $([ "$DO_PLUGIN" = 1 ] && echo "enabled ($SCOPE scope, marketplace pinned ${PIN_REF:-UNPINNED}${PIN_SHA:+@${PIN_SHA:0:12}})" || echo "not enabled")
   mcp         : ${mcp_note:-none for this stack}
   agents      : Bring-Your-Own — put your agents in .claude/agents/ (none shipped)

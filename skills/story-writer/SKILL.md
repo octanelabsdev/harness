@@ -87,9 +87,11 @@ deciding: the card stays NOT-READY until the human answers.
 Author two files per story into the caller's target dir: `<id>.yaml` (the validated contract) and
 `<id>.md` (the board-ready card: goal, acceptance criteria as given/when/then, out-of-scope,
 dependencies, and a status line that is exactly the lint's verdict). A NOT-READY card renders its open
-questions. **Your tracker (Fizzy is the shipped default):** you may also post the card to the board via
-`fizzy_create_card` / `fizzy_update_card` — a default, not a requirement; the files are the source of
-truth. Never write board state for a NOT-READY card as if it were ready.
+questions. **Your tracker:** you may also post the card using the *Create*, *Block* and *Label* operations
+in `.claude/tracker.md`, which `/harness:init --tracker` writes. Fizzy is the default. The files are the
+source of truth. Never give a NOT-READY card the ready role on the board, and write each dependency edge
+there as the doc's *Block* operation says. A finished card is closed by product-manager when its work
+lands. On the local tracker that means `status: done` in the card.
 
 End your run with a short summary table: each story id, READY / NOT-READY, and its open-question count.
 Do not report a batch as ready if any card is NOT-READY — name which cards are blocked and on what.

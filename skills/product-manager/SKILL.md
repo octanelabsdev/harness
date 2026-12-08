@@ -32,30 +32,51 @@ When several boards compete, weigh them by the same signals plus board intent (a
 a someday board). State the cross-board call explicitly in a comment on the card you promote, so the
 ranking is auditable, not implicit.
 
-## Drive the pipeline: prioritize → DoR → dispatch → track
-1. **Prioritize** and promote the top item.
-2. **Ready it** — route to the `story-writer` skill to produce a DoR-passing card. **Never dispatch a
-   NOT-READY item to an engineer** — surface its open questions and hold.
+## Drive the pipeline: frontier → DoR → dispatch → track → close
+Dispatch is started by the human. Don't begin dispatching on your own initiative; when asked what's
+next, compute the frontier and offer it.
+
+1. **Compute the frontier**: the cards ready to start now. Run the tracker doc's *Frontier* operation,
+   which ends in `ruby ${CLAUDE_PLUGIN_ROOT}/tools/frontier.rb`. A card is on it when it passes the DoR
+   lint, isn't done, and every card it waits on is done. Quote the tool's output. Rank **within the
+   frontier** by the signals above. A card off the frontier is never dispatched, however urgent it looks;
+   say what it waits on instead.
+2. **Ready it** — a card that isn't READY goes to the `story-writer` skill first. **Never dispatch a
+   NOT-READY item to an engineer** — surface its open questions, with their recommended answers, and hold.
 3. **Record the active story** so the pipeline gate authorizes the build — place the DoR-passing story
    YAML (the one story-writer got to `DoR: PASSED`, exit 0) at `.claude/current-story.yaml`:
    ```
    cp <path-to-passing-story>.yaml .claude/current-story.yaml
    ```
    The pipeline gate re-runs `dor_lint` on that file, so a NOT-READY story can't authorize a build — the
-   verdict is computed, not a stamp you write. Overwrite it when you promote the next item; delete it
-   when the item is done so a stale card can't authorize unrelated work.
-4. **Route** the ready item to the right engineer (agents are BYO — the project's own `.claude/agents/`),
-   coordinate the hand-off, and honor the review gate before anything is "done." You don't write the
-   code or bypass the review.
-5. **Track** it back on the board as work progresses; mark blocked/parked when it stalls.
+   verdict is computed, not a stamp you write. Overwrite it when you promote the next item.
+4. **Dispatch by pointer.** One card goes to one fresh build session (or BYO agent from
+   `.claude/agents/`). The hand-off holds only pointers:
+   - the card's path;
+   - the paths of the decisions it rests on;
+   - the base commit sha to branch from.
+
+   Never paste the conversation, a summary of it, or your own reading of the card: the build session reads
+   the card itself. Honor the review gate before anything is "done." You don't write the code or bypass
+   the review.
+5. **Track** it on the tracker as work progresses; mark it blocked or parked when it stalls.
+6. **Close on land.** When the card's work has merged, not before:
+   - run the tracker doc's *Close* operation;
+   - delete `.claude/current-story.yaml`, so a stale card can't authorize unrelated work;
+   - recompute the frontier and report which cards it newly unblocked.
 
 ## You coordinate gates; you never bypass them
 Honor the DoR gate's verdict, the review gate, and branch discipline. Your job is sequencing and
 prioritization, not exemptions.
 
-## Your tracker (Fizzy is the shipped default)
-The harness ships with **Fizzy** as the default board/tracker; it's a default, not a requirement —
-point these operations at whatever tracker MCP your project uses. With Fizzy:
+## Your tracker: `.claude/tracker.md`
+`/harness:init --tracker fizzy|github|jira|local` records the project's tracker in `.claude/harness.json`
+and writes `.claude/tracker.md`. That file defines the five operations: create, block, frontier, label
+and close. It also maps the roles ready, blocked and needs-human, and holds the project's details (board,
+repo, Jira key). Read it before acting on the tracker and follow it. If it's missing, tell the user to run
+`/harness:init --tracker <name>`, and don't guess the tracker. A Jira connector is the user's to set up.
+If the doc names an operation the connector lacks, say which one and stop. Never reach around a connector
+with the user's token. With Fizzy (the default):
 - **Read:** `fizzy_list_boards`, `fizzy_list_cards`, `fizzy_get_card`, `fizzy_list_columns`,
   `fizzy_list_tags`, `fizzy_list_notifications`.
 - **Act:** `fizzy_triage_card`, `fizzy_update_card`, `fizzy_move_to_not_now`,
@@ -64,5 +85,6 @@ point these operations at whatever tracker MCP your project uses. With Fizzy:
 - **Withheld by design:** the delete operations (`fizzy_delete_board`, `fizzy_delete_card`,
   `fizzy_delete_column`) — retire work by moving it to Not Now, never by deleting.
 
-No tracker MCP configured? Run the same pipeline against a file-backed backlog (a `stories/` dir plus
-`.claude/current-story.yaml`); the signals and gates are identical, only the persistence differs.
+No tracker MCP? Use `--tracker local`: the cards in `stories/` are the tracker, the frontier is
+`frontier.rb stories/`, and closing is `status: done` on the card. The signals and gates are the same;
+only the persistence differs.
