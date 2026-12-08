@@ -1094,30 +1094,40 @@ inert.</p>
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    "guardrails_gate":   true,   // PreToolUse — first edit waits for the guardrails skill, denied up to 3 times (default on)
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    "review_gate":       false   // Stop gate — require a verified blind-review artifact (opt-in, default off)
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>  },
-<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>  "context_warning": { "steps": [100000, 150000, 250000] }, // optional: context sizes, in tokens, that warn
-<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>  "guardrails_gate": {                          // optional: remote commands that wait for the guardrails skill
-<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>    "prod_commands": ["ssh prod-db"],           //   added to the default list
-<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    "prod_defaults": true                       //   false drops the default list
-<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>  },
-<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>  "stack": {
-<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>    "name": "rails",                            // label, shown in the banner
-<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    "impl_dirs":  ["app", "lib", "db/migrate"], // the "implementation surface" the gates care about
-<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    "ui_dirs":    ["app/views", "app/controllers"], // subset whose change should ship an operator test
-<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    "test_dir":   "test",                       // where unit/integration tests live
-<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    "operator_test_dir": "test/system",         // where operator/e2e/journey tests live ("" = none)
-<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    "test_command": "auto",                     // how to run the suite ("auto" = detect, "" = unknown)
-<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    "test_runners": ["make check"],             // optional: more commands that count as a test run
-<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>    "test_timeout_sec": 600,                    // optional: kill a gate test run after this long
-<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    "test_lock_wait_sec": 600,                  // optional: how long to wait for another session's run
-<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    "agents_bundle": {                          // optional: default agent bundle for /harness:agents
-<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>      "repo": "octanelabsdev/rails-agents",     //   owner/name slug or git URL
-<a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>      "glob": ["rails-*.md", "dhh-code-reviewer.md"] // which files in the bundle are agents
-<a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>    }
-<a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a>  }
-<a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a>}
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>  "tracker": "fizzy",                          // fizzy (default), github, jira or local: see .claude/tracker.md
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>  "context_warning": { "steps": [100000, 150000, 250000] }, // optional: context sizes, in tokens, that warn
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a>  "guardrails_gate": {                          // optional: remote commands that wait for the guardrails skill
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a>    "prod_commands": ["ssh prod-db"],           //   added to the default list
+<a id="__codelineno-0-16" name="__codelineno-0-16" href="#__codelineno-0-16"></a>    "prod_defaults": true                       //   false drops the default list
+<a id="__codelineno-0-17" name="__codelineno-0-17" href="#__codelineno-0-17"></a>  },
+<a id="__codelineno-0-18" name="__codelineno-0-18" href="#__codelineno-0-18"></a>  "stack": {
+<a id="__codelineno-0-19" name="__codelineno-0-19" href="#__codelineno-0-19"></a>    "name": "rails",                            // label, shown in the banner
+<a id="__codelineno-0-20" name="__codelineno-0-20" href="#__codelineno-0-20"></a>    "impl_dirs":  ["app", "lib", "db/migrate"], // the "implementation surface" the gates care about
+<a id="__codelineno-0-21" name="__codelineno-0-21" href="#__codelineno-0-21"></a>    "ui_dirs":    ["app/views", "app/controllers"], // subset whose change should ship an operator test
+<a id="__codelineno-0-22" name="__codelineno-0-22" href="#__codelineno-0-22"></a>    "test_dir":   "test",                       // where unit/integration tests live
+<a id="__codelineno-0-23" name="__codelineno-0-23" href="#__codelineno-0-23"></a>    "operator_test_dir": "test/system",         // where operator/e2e/journey tests live ("" = none)
+<a id="__codelineno-0-24" name="__codelineno-0-24" href="#__codelineno-0-24"></a>    "test_command": "auto",                     // how to run the suite ("auto" = detect, "" = unknown)
+<a id="__codelineno-0-25" name="__codelineno-0-25" href="#__codelineno-0-25"></a>    "test_runners": ["make check"],             // optional: more commands that count as a test run
+<a id="__codelineno-0-26" name="__codelineno-0-26" href="#__codelineno-0-26"></a>    "test_timeout_sec": 600,                    // optional: kill a gate test run after this long
+<a id="__codelineno-0-27" name="__codelineno-0-27" href="#__codelineno-0-27"></a>    "test_lock_wait_sec": 600,                  // optional: how long to wait for another session's run
+<a id="__codelineno-0-28" name="__codelineno-0-28" href="#__codelineno-0-28"></a>    "agents_bundle": {                          // optional: default agent bundle for /harness:agents
+<a id="__codelineno-0-29" name="__codelineno-0-29" href="#__codelineno-0-29"></a>      "repo": "octanelabsdev/rails-agents",     //   owner/name slug or git URL
+<a id="__codelineno-0-30" name="__codelineno-0-30" href="#__codelineno-0-30"></a>      "glob": ["rails-*.md", "dhh-code-reviewer.md"] // which files in the bundle are agents
+<a id="__codelineno-0-31" name="__codelineno-0-31" href="#__codelineno-0-31"></a>    }
+<a id="__codelineno-0-32" name="__codelineno-0-32" href="#__codelineno-0-32"></a>  }
+<a id="__codelineno-0-33" name="__codelineno-0-33" href="#__codelineno-0-33"></a>}
 </code></pre></div>
 <h3 id="field-semantics">Field semantics<a class="headerlink" href="#field-semantics" title="Permanent link">&para;</a></h3>
 <ul>
+<li><strong><code>tracker</code></strong> — where story cards live: <code>fizzy</code> (the default), <code>github</code>, <code>jira</code> or <code>local</code> (the
+  <code>stories/</code> files). Set it with <code>/harness:init --tracker &lt;name&gt;</code>; a re-run without the flag keeps it.
+  Init also copies that tracker's operations doc to <code>.claude/tracker.md</code> if there isn't one. The doc says
+  how story-writer and product-manager create a card, record a "blocked by" edge, compute the frontier
+  (cards ready to start, via <code>tools/frontier.rb</code>), label, and close a card. Fill in its project details,
+  such as the board, repo or Jira project key; init never overwrites it. To switch trackers, delete it
+  and re-run. Jira is reached through a Jira connector the user sets up; the harness doesn't install one.
+  Init also creates an empty <code>GLOSSARY.md</code> (the DoR lint's <em>Avoid</em> words) and adds one pointer line to
+  <code>CLAUDE.md</code> if it exists, but not with <code>--local</code>.</li>
 <li><strong><code>impl_dirs</code></strong> — a repo-relative path is "implementation" if it's under any of these. Drives
   <em>both</em> gates. Everything else (tests, config, docs, <code>.claude/</code>) is never gated.</li>
 <li><strong><code>ui_dirs</code></strong> — a subset of the implementation surface whose change is expected to come with an

@@ -1639,10 +1639,15 @@ gate warns on edits until you add one line, for example <code>budget: M</code>.<
 story-writer) → record <code>.claude/current-story.yaml</code> (which the pipeline gate lints to unlock) → route to an
 engineer (BYO agent) → track. Coordinates gates; never bypasses them. Acts on the board with operator
 authority (triage, move, tag, pin, assign, comment — never delete).</p>
-<p><strong>Tracker:</strong> the harness ships with <strong>Fizzy</strong> as the default board MCP (both skills use
-<code>fizzy_*</code> read/act tools, with the delete operations withheld by design). It's a default, not a
-requirement — point the operations at whatever tracker MCP your project uses, or run the pipeline
-against a file-backed backlog (<code>stories/</code> + <code>.claude/current-story.yaml</code>) with no tracker at all.</p>
+<p>It dispatches only from the <strong>frontier</strong>: the cards that pass the DoR lint, aren't done, and wait on
+nothing open. <code>ruby ${CLAUDE_PLUGIN_ROOT}/tools/frontier.rb stories/</code> computes it from local cards, and
+<code>--json -</code> computes it from any tracker's cards. Dispatch is started by you, never by the skill. A build
+session gets pointers only: the card's path, the decisions it rests on, and the base commit. When the
+work merges, product-manager closes the card and recomputes the frontier.</p>
+<p><strong>Tracker:</strong> <code>/harness:init --tracker fizzy|github|jira|local</code> (Fizzy is the default) writes
+<code>.claude/tracker.md</code>. The doc says how both skills create, link, find, label and close cards on that
+tracker; see <a href="../configuration/#field-semantics">configuration.md</a>. Fizzy's delete operations stay
+withheld by design. <code>local</code> runs the pipeline on the <code>stories/</code> files with no tracker at all.</p>
 <h3 id="bookshelf"><code>bookshelf</code><a class="headerlink" href="#bookshelf" title="Permanent link">&para;</a></h3>
 <p>Reads your own reference books (EPUBs and PDFs) in place via <code>${CLAUDE_PLUGIN_ROOT}/tools/tome.sh</code>, so a
 design/idiom/convention call can be grounded in — and quote — a primary source instead of memory.
