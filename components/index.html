@@ -1390,9 +1390,10 @@ window a percentage step stays quiet until 750K, long after turns got expensive.
 instruction to stop, and that it may suggest <code>/session-end</code>, <code>/clear</code>, <code>/session-start</code> at a natural
 break. A step re-arms if context drops back below it (after <code>/compact</code>); <code>/clear</code> starts a new
 session, so it starts fresh. Shown unless <code>components.context_warning</code> is <code>false</code>.</p>
-<p>A story can opt in to a stop: <code>budget: S</code>, <code>M</code> or <code>L</code> in <code>.claude/current-story.yaml</code> makes the first,
-second or third step tell the model to stop at the next safe point and report what's done, what's
-left, and ask whether to continue, split the story, or start fresh. Without a budget nothing changes.</p>
+<p>A story's <code>budget: S</code>, <code>M</code> or <code>L</code> in <code>.claude/current-story.yaml</code> makes the first, second or third step
+tell the model to stop at the next safe point and report what's done, what's left, and ask whether to
+continue, split the story, or start fresh. The DoR lint requires a budget, so every READY story is sized
+to one session; a story with no <code>current-story.yaml</code> gets only the information steps.</p>
 <p>The steps are the first of: <code>$HARNESS_CONTEXT_STEPS</code> (a comma list), <code>context_warning.steps</code> in
 <code>.claude/harness.json</code> (an array), then <strong>100000, 150000, 250000</strong>. Change them per user with
 <code>HARNESS_CONTEXT_STEPS</code> (for example <code>80000,120000</code> in <code>settings.json</code> <code>env</code>), or for the whole team
@@ -1619,6 +1620,20 @@ never invent a boundary — ground every value in the source, else existing code
 open question. Strips solutioning. Runs the deterministic DoR lint
 (<code>ruby ${CLAUDE_PLUGIN_ROOT}/tools/dor_lint.rb &lt;story&gt;.yaml</code>) and quotes the verdict; a card is READY
 only when the lint exits 0.</p>
+<p>Besides missing fields, vague words and unmapped rules, the lint makes a card NOT-READY when:
+- <strong>it has no <code>budget</code>, or one bigger than <code>L</code>:</strong> "split this card". A budget sizes the card to one fresh
+  session (see the context warning above).
+- <strong>a dependency edge is malformed.</strong> Edges are <code>dependencies: [{ id: C2, type: blocks }]</code>, "this card
+  waits on C2". A bare id reads as a <code>blocks</code> edge.
+- <strong>it uses an <em>Avoid</em> word from the repo's <code>GLOSSARY.md</code>.</strong> The message names the term to use. The
+  lint reads the glossary nearest the card, up to the repo root, from <code>## Term</code> entries whose text has
+  <code>_Avoid_: a, b, c.</code> With no glossary the check is skipped.
+- <strong>an open question has no <code>recommended</code> answer and <code>grounding</code></strong> (a source line or code location), or
+  recommends something outside its own options. A card with open questions is NOT-READY anyway; the
+  recommendation lets the human confirm or override instead of working it out. A glossary question
+  also sets <code>term</code>, and its recommendation is the proposed definition.</p>
+<p>Upgrading from v0.2.28: a READY <code>current-story.yaml</code> without a budget turns NOT-READY, so the pipeline
+gate warns on edits until you add one line, for example <code>budget: M</code>.</p>
 <h3 id="product-manager"><code>product-manager</code><a class="headerlink" href="#product-manager" title="Permanent link">&para;</a></h3>
 <p>Prioritizes from real signals (never invented) and drives the pipeline: prioritize → ready (via
 story-writer) → record <code>.claude/current-story.yaml</code> (which the pipeline gate lints to unlock) → route to an
