@@ -42,12 +42,21 @@ into a `rejected_solutioning[]` list for traceability — not into the card body
 
 ## The contract + the gate
 Fill the input contract at `${CLAUDE_PLUGIN_ROOT}/tools/story-input.schema.json` — required:
-`id, title, source, operator, goal, business_rules[], acceptance_criteria[], out_of_scope[]`. Set the
-optional `budget: S | M | L` when the human gives one or the work's size is plain: the build session then
-stops and reports at the first, second or third context-warning step (100K/150K/250K tokens by
-default). A story that looks bigger than L should be split, not budgeted. Each
+`id, title, source, operator, goal, business_rules[], acceptance_criteria[], out_of_scope[], budget`.
+**`budget: S | M | L`** sizes the card to one fresh build session: the session stops and reports at the
+first, second or third context-warning step (100K/150K/250K tokens by default). Every card needs one. A
+card that won't fit L is split into vertical slices, each demoable alone, never budgeted bigger. Each
 business rule has an `id` + a concrete `predicate`; each acceptance criterion has `given/when/then`,
 the rule ids it `covers`, and an `outcome_type`.
+
+**Dependencies are edges:** `dependencies: [{ id: <card id>, type: blocks }]` lists the cards this one
+waits on, so the frontier (cards whose blockers are all closed) can be computed rather than guessed.
+
+**Glossary.** If the repo has a `GLOSSARY.md`, write the card in its terms only. Each entry is a `## Term`
+heading whose text has `_Avoid_: a, b, c.`, and the lint makes a card that uses an _Avoid_ word
+NOT-READY, naming the term to use. A new or contested term is a question for the human, not a choice you
+make: an `open_questions` entry with `term`, and a recommended one-sentence definition. Once the human
+confirms it, add the entry to `GLOSSARY.md`, checking where it lives in code by live introspection.
 
 Then write the draft YAML and run the deterministic DoR lint, and **quote its output**:
 ```
@@ -55,19 +64,25 @@ ruby ${CLAUDE_PLUGIN_ROOT}/tools/dor_lint.rb <story>.yaml
 ```
 A card is READY **only if the lint exits 0** (`DoR: PASSED`). If it exits 1, either ground the gap from
 source/code or convert it to an `open_questions` entry and keep the card NOT-READY. The lint flags
-missing fields, an uncited source, vague language, unmapped acceptance criteria, and un-grounded thresholds.
+missing fields, an uncited source, vague language, unmapped acceptance criteria, un-grounded thresholds,
+a missing or oversized budget, malformed dependency edges, glossary _Avoid_ words, and an open question
+without a grounded recommendation.
 
 ## Workflow
 gather → resolve every value (source → code → escalate) → strip solutioning → **GATE (quote the lint)** →
 refine genuine product decisions (ask if a human is reachable; else record `open_questions`) → author.
 
-During refine, resolve genuine product decisions that source + code couldn't answer:
+During refine, resolve genuine product decisions that source + code couldn't answer. **Every question
+carries your recommendation and what grounds it** (a source line or a code location, never memory): the
+human confirms or overrides, and doesn't have to work the answer out from nothing. Recommending is not
+deciding: the card stays NOT-READY until the human answers.
 - **Interactive (default when a human is reachable):** ask via `AskUserQuestion` — batched, structured,
-  each with the *why* (the AC it unblocks) and the source's own option list. Fold answers into concrete
-  business-rule predicates, then finalize. Don't file a sheet the human has to hunt for when you can ask.
+  each with the *why* (the AC it unblocks) and the source's own option list, your recommended option
+  first and marked "(Recommended)" with its grounding. Fold answers into concrete business-rule
+  predicates, then finalize. Don't file a sheet the human has to hunt for when you can ask.
 - **Batch fallback (when you can't ask — e.g. running as a spawned subagent):** collect decisions into
-  `open_questions[]` (each with `question`, `why`, `blocks`, `options`) and leave the card NOT-READY for
-  the orchestrator/human to resolve, then re-run.
+  `open_questions[]` (each with `question`, `why`, `blocks`, `options`, `recommended`, `grounding`) and
+  leave the card NOT-READY for the orchestrator/human to resolve, then re-run.
 
 Author two files per story into the caller's target dir: `<id>.yaml` (the validated contract) and
 `<id>.md` (the board-ready card: goal, acceptance criteria as given/when/then, out-of-scope,

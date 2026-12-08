@@ -15,6 +15,7 @@ run() { local label="$1"; shift; echo "── $label ──"; "$@" || rc=1; echo
 run "shipped-path hygiene" bash tools/check_shipped_paths.sh
 run "load smoke (static)"  bash tools/smoke_load.sh --static-only
 run "hook behavior"        bash tools/test_hooks.sh
+run "DoR lint behavior"    bash tools/test_dor_lint.sh
 run "installer behavior"   bash tools/test_install.sh
 run "fleet re-pin behavior" bash tools/test_fleet_repin.sh
 run "update behavior"     bash tools/test_update.sh

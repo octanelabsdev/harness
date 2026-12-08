@@ -3,7 +3,7 @@
   "title": "Story Writer input contract",
   "description": "The static requirement of information. dor_lint.rb is the authoritative gate; this schema documents the shape. DoR is COMPUTED by the lint, never asserted here.",
   "type": "object",
-  "required": ["id", "title", "source", "operator", "goal", "business_rules", "acceptance_criteria", "out_of_scope"],
+  "required": ["id", "title", "source", "operator", "goal", "business_rules", "acceptance_criteria", "out_of_scope", "budget"],
   "additionalProperties": true,
   "properties": {
     "id": { "type": "string", "description": "Iteration/story id, e.g. C3" },
@@ -37,17 +37,26 @@
       }
     },
     "out_of_scope": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "Explicit exclusions — deferred nice-to-haves land here, not invented into the story." },
-    "dependencies": { "type": "array", "items": { "type": "string" } },
-    "budget": { "type": "string", "enum": ["S", "M", "L"], "description": "Optional. The context_warning step (first, second, third — 100K/150K/250K tokens by default) at which the building session stops and reports instead of carrying on." },
+    "dependencies": {
+      "type": "array", "description": "Machine-readable edges: the cards this one waits on. A bare id string reads as { id, type: blocks }.",
+      "items": { "oneOf": [
+        { "type": "string" },
+        { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "type": { "type": "string", "enum": ["blocks"], "default": "blocks" } } }
+      ] }
+    },
+    "budget": { "type": "string", "enum": ["S", "M", "L"], "description": "Required: the size that fits one fresh build session. The context_warning step (first, second, third — 100K/150K/250K tokens by default) at which the building session stops and reports instead of carrying on. A card bigger than L is split, not budgeted." },
     "rejected_solutioning": { "type": "array", "items": { "type": "string" }, "description": "Premature implementation stripped out of the PRD (kept for traceability)." },
     "open_questions": {
       "type": "array",
       "description": "Batch-mode escalations: genuine product decisions source+code couldn't answer. A card with open_questions is NOT-READY.",
       "items": {
         "type": "object",
-        "required": ["question", "why", "blocks"],
+        "required": ["question", "why", "blocks", "recommended", "grounding"],
         "properties": {
           "question": { "type": "string" },
+          "term": { "type": "string", "description": "Set for a glossary question: the new or contested term. recommended is then its proposed one-sentence definition." },
+          "recommended": { "type": "string", "description": "The author's recommended answer, one of options when options are given. The human confirms or overrides it." },
+          "grounding": { "type": "string", "description": "What the recommendation rests on: a source line or a code location, never memory." },
           "why": { "type": "string", "description": "Which AC/rule it unblocks" },
           "blocks": { "type": "array", "items": { "type": "string" } },
           "options": { "type": "array", "items": { "type": "string" }, "description": "Concrete choices where the agent can offer them" }

@@ -59,6 +59,7 @@ rm -f "$R/.claude/.pipeline-block"
 cat > "$R/.claude/current-story.yaml" <<'YAML'
 id: STORY-1
 title: Admin sees their invitations
+budget: S
 source: PRD 3.2
 operator: admin
 goal: an admin sees the invitations they sent
