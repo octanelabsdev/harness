@@ -59,9 +59,10 @@ instruction to stop, and that it may suggest `/session-end`, `/clear`, `/session
 break. A step re-arms if context drops back below it (after `/compact`); `/clear` starts a new
 session, so it starts fresh. Shown unless `components.context_warning` is `false`.
 
-A story can opt in to a stop: `budget: S`, `M` or `L` in `.claude/current-story.yaml` makes the first,
-second or third step tell the model to stop at the next safe point and report what's done, what's
-left, and ask whether to continue, split the story, or start fresh. Without a budget nothing changes.
+A story's `budget: S`, `M` or `L` in `.claude/current-story.yaml` makes the first, second or third step
+tell the model to stop at the next safe point and report what's done, what's left, and ask whether to
+continue, split the story, or start fresh. The DoR lint requires a budget, so every READY story is sized
+to one session; a story with no `current-story.yaml` gets only the information steps.
 
 The steps are the first of: `$HARNESS_CONTEXT_STEPS` (a comma list), `context_warning.steps` in
 `.claude/harness.json` (an array), then **100000, 150000, 250000**. Change them per user with
@@ -279,6 +280,22 @@ never invent a boundary — ground every value in the source, else existing code
 open question. Strips solutioning. Runs the deterministic DoR lint
 (`ruby ${CLAUDE_PLUGIN_ROOT}/tools/dor_lint.rb <story>.yaml`) and quotes the verdict; a card is READY
 only when the lint exits 0.
+
+Besides missing fields, vague words and unmapped rules, the lint makes a card NOT-READY when:
+- **it has no `budget`, or one bigger than `L`:** "split this card". A budget sizes the card to one fresh
+  session (see the context warning above).
+- **a dependency edge is malformed.** Edges are `dependencies: [{ id: C2, type: blocks }]`, "this card
+  waits on C2". A bare id reads as a `blocks` edge.
+- **it uses an _Avoid_ word from the repo's `GLOSSARY.md`.** The message names the term to use. The
+  lint reads the glossary nearest the card, up to the repo root, from `## Term` entries whose text has
+  `_Avoid_: a, b, c.` With no glossary the check is skipped.
+- **an open question has no `recommended` answer and `grounding`** (a source line or code location), or
+  recommends something outside its own options. A card with open questions is NOT-READY anyway; the
+  recommendation lets the human confirm or override instead of working it out. A glossary question
+  also sets `term`, and its recommendation is the proposed definition.
+
+Upgrading from v0.2.28: a READY `current-story.yaml` without a budget turns NOT-READY, so the pipeline
+gate warns on edits until you add one line, for example `budget: M`.
 
 ### `product-manager`
 Prioritizes from real signals (never invented) and drives the pipeline: prioritize → ready (via
