@@ -125,6 +125,21 @@ if [ "$review_gate" = "true" ]; then
       exit 2
     fi
   fi
+  # With a current story, a second blind pass checks the diff against the card's acceptance criteria. It
+  # is its own report (.claude/.review/spec.json), verified apart from the code review, never merged into it.
+  sv="$HERE/../tools/spec_verify.rb"
+  if [ -f .claude/current-story.yaml ] && [ -f "$sv" ]; then
+    if ! command -v ruby >/dev/null 2>&1; then
+      echo "VERIFICATION GATE (advisory): spec review not checked — ruby is not on PATH." >&2
+    elif ! sv_out="$(ruby "$sv" .claude/current-story.yaml 2>&1)"; then
+      { echo "VERIFICATION GATE — spec review not satisfied for the current diff and story:"; printf '%s\n' "$sv_out"; } >&2
+      if harness_verification_warn; then
+        echo "(warn-only — .claude/.verification-warn is present or the repo has no harness.json; not blocking.)" >&2
+      else
+        exit 2
+      fi
+    fi
+  fi
 fi
 
 # test_command passed (or none configured) — surface the advisory heuristic, non-blocking.

@@ -44,6 +44,28 @@ green result: the review has to engage with the real changed lines, on the real 
    (you edited after reviewing) — re-review. Exit 1 means address the critical findings and re-review;
    don't paper over the gate with `.claude/.verification-warn` unless a human decides to accept the risk.
 
+## The spec pass (when a story is active)
+When `.claude/current-story.yaml` exists, the gate also wants a **second, separate** blind review. It
+judges whether the diff does what the card's acceptance criteria say. The code review above stays blind
+to the card. The spec pass sees the criteria and nothing else of the story's framing.
+1. Spawn a fresh reviewer (a new context, not the one that did the code review). Hand it ONLY:
+   - the diff (as in step 1);
+   - the card's `acceptance_criteria`, numbered from 0, as given/when/then.
+
+   Withhold the goal, the business rules, the conversation and the plan. Ask it to answer each criterion
+   `met` or `unmet`. A `met` names its evidence: the `file:line` in the diff that does it, or the test that
+   proves it. An `unmet` says what's missing; a criterion nothing in the diff addresses is unmet.
+2. Write `.claude/.review/spec.json`, with the same `diff_sha` and `base` as the code review. It holds:
+   - `criteria[]`: one `{ index, status, evidence }` per criterion;
+   - `findings[]`: diff-line findings, as in the code review;
+   - `verdict`: `pass` only when every criterion is met and no finding is critical.
+3. Verify it: `ruby ${CLAUDE_PLUGIN_ROOT}/tools/spec_verify.rb .claude/current-story.yaml`. Exit 0 means
+   pass, 1 means changes requested, and 2 means stale, malformed, or a criterion left unanswered.
+
+Keep the two reports apart. Never fold spec findings into `current.json` or code findings into `spec.json`.
+A change can be well built and still miss the card, or meet the card and still be wrong code. Each report
+answers one of those questions.
+
 ## Blindness — what to withhold vs allow
 - **Withhold** (removes the framing that biases the verdict): the story/card, the PRD, the conversation,
   the plan, "what it should do."

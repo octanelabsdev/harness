@@ -115,6 +115,15 @@ the current tree and every finding cites a `file:line` actually in the diff (so 
 result can't satisfy it). `verdict: changes-requested` or a missing/stale artifact **blocks**;
 `.claude/.verification-warn` downgrades it.
 
+**Spec review.** When `.claude/current-story.yaml` exists, the review layer also wants a second,
+separate report, `.claude/.review/spec.json`. A fresh blind reviewer sees only the diff and the card's
+acceptance criteria. It answers each criterion `met`, naming its evidence (a diff line or a test), or
+`unmet`. `tools/spec_verify.rb` blocks when a criterion is unmet or unanswered, when a `met` has no
+evidence, when the verdict disagrees with the criteria, or when the report is stale. The two reports are
+never merged: one asks whether the code is right, the other whether it does what the card says. With no
+current story, only the code review is required. Without `ruby` on PATH, the spec check is skipped with
+a note.
+
 The artifact also records `base`, the full sha of `HEAD` at review time. With it, the checker renders
 the current tree against `base` rather than against the uncommitted diff, so committing the reviewed
 work (in one commit or several) keeps the artifact fresh, while any edit after the review, committed
@@ -334,6 +343,7 @@ diff, the rules, and ground-truth, but **not** the card/conversation/intent that
 the framing that would prime it to rationalize the mistake. It delegates to your project's reviewer
 (BYO; Rails → `dhh-code-reviewer`), then records structured findings that `tools/review_verify.sh`
 re-checks against the diff. Load it when `review_gate` is on, or any time you want a verified review.
+With a current story it also runs the spec pass described above, writing `.claude/.review/spec.json`.
 
 ### `operator-tests`
 Tests that prove the operator finished the task the code exists for: name the task in plain English,
