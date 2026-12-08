@@ -1439,6 +1439,14 @@ requires a <strong>verified blind-review artifact</strong> for the current diff:
 the current tree and every finding cites a <code>file:line</code> actually in the diff (so a hand-written green
 result can't satisfy it). <code>verdict: changes-requested</code> or a missing/stale artifact <strong>blocks</strong>;
 <code>.claude/.verification-warn</code> downgrades it.</p>
+<p><strong>Spec review.</strong> When <code>.claude/current-story.yaml</code> exists, the review layer also wants a second,
+separate report, <code>.claude/.review/spec.json</code>. A fresh blind reviewer sees only the diff and the card's
+acceptance criteria. It answers each criterion <code>met</code>, naming its evidence (a diff line or a test), or
+<code>unmet</code>. <code>tools/spec_verify.rb</code> blocks when a criterion is unmet or unanswered, when a <code>met</code> has no
+evidence, when the verdict disagrees with the criteria, or when the report is stale. The two reports are
+never merged: one asks whether the code is right, the other whether it does what the card says. With no
+current story, only the code review is required. Without <code>ruby</code> on PATH, the spec check is skipped with
+a note.</p>
 <p>The artifact also records <code>base</code>, the full sha of <code>HEAD</code> at review time. With it, the checker renders
 the current tree against <code>base</code> rather than against the uncommitted diff, so committing the reviewed
 work (in one commit or several) keeps the artifact fresh, while any edit after the review, committed
@@ -1666,7 +1674,8 @@ verification gate's review layer checks (<code>.claude/.review/current.json</cod
 diff, the rules, and ground-truth, but <strong>not</strong> the card/conversation/intent that produced the code —
 the framing that would prime it to rationalize the mistake. It delegates to your project's reviewer
 (BYO; Rails → <code>dhh-code-reviewer</code>), then records structured findings that <code>tools/review_verify.sh</code>
-re-checks against the diff. Load it when <code>review_gate</code> is on, or any time you want a verified review.</p>
+re-checks against the diff. Load it when <code>review_gate</code> is on, or any time you want a verified review.
+With a current story it also runs the spec pass described above, writing <code>.claude/.review/spec.json</code>.</p>
 <h3 id="operator-tests"><code>operator-tests</code><a class="headerlink" href="#operator-tests" title="Permanent link">&para;</a></h3>
 <p>Tests that prove the operator finished the task the code exists for: name the task in plain English,
 name the observable outcome, name the test as the user story, assert that outcome, and walk the
