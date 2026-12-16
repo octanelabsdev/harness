@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title><%= h(ticket["key"]) %> assessment</title>
+<style>
+<%= stylesheet %></style></head><body>
+
+<%# ---------------------------------------------------------------- Sheet 1: what the owner needs to judge %>
+<div class="sheet sheet-1">
+<div class="title"><h1><%= h(ticket["key"]) %>: <%= h(ticket["title"]) %></h1>
+<div class="meta"><%= meta.map { |part| h(part) }.join(" &middot; ") %><br>I read: <%= h(ticket["read"]) %> Date of the data: <%= h(@data["data_as_of"]) %>.</div></div>
+
+<div class="stand <%= top_line %>"><%= TOP_LINES.fetch(top_line) %> <%= h(@data["summary"]["headline"]) %><span><%= h(@data["summary"]["detail"]) %></span></div>
+<div class="summary"><% summary_cells.each do |label, value| %><div><b><%= label %></b><%= h(value) %></div><% end %></div>
+
+<h2><i>1</i>The request in plain words <small>You confirmed this in chat on <%= h(@data["plain_words"]["confirmed_on"]) %>.</small></h2>
+<div class="box"><div class="kind"><b>Kind of request:</b><% KINDS.each do |key, label| %> <span<%= ' class="on"' if key == @data["kind"] %>><%= label %></span><% end %></div>
+<div class="plain"><%= h(@data["plain_words"]["text"]) %></div></div>
+
+<div class="cols"><div>
+<h2><i>2</i>The five checks</h2>
+<div class="box white">
+<%- @data["checks"].each do |check| -%>
+<div class="check"><div class="dot <%= check["color"] %>"></div><b><%= Assess::Assessment::CHECKS.fetch(check["check"]) %></b><div><%= h(check["answer"]) %></div></div>
+<%- end -%>
+</div></div>
+<div>
+<h2><i>3</i>The picture <small><%= h(@data["picture"]["note"]) %></small></h2>
+<%- if @data["picture"]["panels"] -%>
+<div class="panels">
+<%- @data["picture"]["panels"].each do |panel| -%>
+<div class="panel"><h4><%= h(panel["title"]) %></h4>
+<%- Array(panel["items"]).each do |item| -%>
+<div class="item <%= h(item["mark"]) %>"><%= h(item["text"]) %></div>
+<%- end -%>
+<%- if panel["caption"] -%><div class="caption"><%= h(panel["caption"]) %></div><%- end -%>
+</div>
+<%- end -%>
+</div>
+<%- end -%>
+<%- if @data["picture"]["flows"] -%>
+<div class="box flows">
+<%- @data["picture"]["flows"].each do |flow| -%>
+<div class="flow"><div class="name"><%= h(flow["label"]) %></div><%= flow["steps"].map { |step| %(<div class="step #{h(step["mark"])}">#{h(step["text"])}</div>) }.join('<div class="arrow">&#9660;</div>') %><%- if flow["time"] -%><div class="time"><%= h(flow["time"]) %></div><%- end -%></div>
+<%- end -%>
+</div>
+<%- end -%>
+</div></div>
+
+<h2><i>4</i>Questions for you <small><%= questions_note %></small></h2>
+<%- questions.each do |question| -%>
+<div class="question <%= question["slot"] %>"><div class="ask"><span class="pill slot-<%= question["slot"] %>"><%= SLOTS.fetch(question["slot"]) %></span><%= h(question["question"]) %></div>
+<%= h(question["why"]) %>
+<%- if question["answers"] -%>
+<div class="answers"><% question["answers"].each do |answer| %><div><b><%= h(answer["label"]) %>:</b> <%= h(answer["text"]) %></div><% end %></div>
+<%- end -%>
+</div>
+<%- end -%>
+
+<h2><i>5</i>What I found <small>"Read" means I saw it. "Inferred" means I concluded it. "From you" is your answer in chat.</small></h2>
+<div class="box white">
+<%- @data["findings"].each do |finding| -%>
+<div class="finding"><div><span class="pill tag-<%= finding["tag"] %>"><%= TAGS.fetch(finding["tag"]) %></span></div><div><%= h(finding["text"]) %><% if where(finding) %><div class="where"><%= h(where(finding)) %></div><% end %></div></div>
+<%- end -%>
+</div>
+<div class="foot">Sheet 1 is what you need to judge. Sheet 2 is the detail behind it. Sheet 3 is the blind spots in the ticket.</div>
+</div>
+
+<%# ---------------------------------------------------------------- Sheet 2: the support for it %>
+<div class="sheet sheet-2">
+<h2 class="first"><i>6</i>The options <small>"Build nothing" and "build less" are always on the list.</small></h2>
+<div class="options">
+<%- @data["options"].each do |opt| -%>
+<div class="option"><h3><%= h(opt["letter"]) %>. <%= h(opt["name"]) %></h3><%= h(opt["what"]) %><p><span class="label">Cost</span><br><%= h(opt["cost"]) %></p><p><span class="label">You give up</span><br><%= h(opt["give_up"]) %></p></div>
+<%- end -%>
+</div>
+
+<h2><i>7</i>Supporting work, flags and blast radius <small>For option <%= h(option) %>. Every row has an answer.</small></h2>
+<div class="cols tables">
+<div class="box white">
+<%- @data["supporting_work"].each do |row| -%>
+<div class="row"><b><%= Assess::Assessment::SUPPORTING_WORK.fetch(row["row"]) %></b><span class="pill work-<%= row["answer"] %>"><%= row["answer"].capitalize %></span><span><%= h(row["text"]) %></span></div>
+<%- end -%>
+</div>
+<div class="box white">
+<%- @data["flags"].each do |row| -%>
+<div class="row"><b><%= Assess::Assessment::FLAGS.fetch(row["row"]) %></b><span class="pill flag-<%= row["answer"] %>"><%= row["answer"].capitalize %></span><span><%= h(row["text"]) %></span></div>
+<%- end -%>
+</div>
+</div>
+<%- radius = @data["blast_radius"] -%>
+<div class="box white gap"><b>Blast radius: <span class="pill reach-<%= radius["grade"] %>"><%= radius["grade"].capitalize %></span></b> <span class="reach-note">The colour shows how far the change reaches, from left to right.</span>
+<div class="reach"><% RINGS.each_with_index do |(key, label), index| %><div class="ring ring-<%= index + 1 %>"><%= label %>: <%= h(radius[key]) %></div><% end %></div>
+<div class="reach-facts"><b>Saved data:</b> <%= h(radius["saved_data"]) %> <b>To undo:</b> <%= h(radius["undo"]) %></div></div>
+
+<h2><i>8</i>Edge cases, by importance <small>The unusual cases, and what a person sees.</small></h2>
+<div class="grades"><span class="pill grade-high">High</span>a person acts on wrong information, or money moves wrongly. <span class="pill grade-medium">Medium</span>the result confuses, but a wrong result is unlikely. <span class="pill grade-low">Low</span>the case is rare, or it only looks odd.</div>
+<div class="box white">
+<%- if @data["edge_cases"].empty? -%>
+I found no edge case.
+<%- else -%>
+<div class="edge head"><div>Grade</div><div>The case</div><div>What happens</div><div>What I suggest</div></div>
+<%- graded(@data["edge_cases"]).each do |edge| -%>
+<div class="edge"><div><span class="pill grade-<%= edge["grade"] %>"><%= edge["grade"].capitalize %></span></div><div><%= h(edge["case"]) %></div><div><%= h(edge["happens"]) %></div><div><%= h(edge["suggest"]) %></div></div>
+<%- end -%>
+<%- end -%>
+</div>
+
+<%- if pieces -%>
+<h2><i>9</i>The pieces of work and the estimate <small>For option <%= h(option) %>, with AI help. Each piece is one ticket.</small></h2>
+<div class="cols tables">
+<div class="box white">
+<%- pieces.each do |piece| -%>
+<div class="piece"><b class="size"><%= h(piece["points"]) %></b><span><b><%= h(piece["name"]) %></b> <i><%= h(piece["app"]) %></i></span><span><%= h(piece["text"]) %></span></div>
+<%- end -%>
+</div>
+<%- else -%>
+<h2><i>9</i>Effort and estimate <small>For option <%= h(option) %>, with AI help. The number is the time that people need.</small></h2>
+<div class="cols tables">
+<div class="box white">
+<%- @data["effort"]["rows"].each do |row| -%>
+<div class="effort"><b><%= Assess::Assessment::EFFORT.fetch(row["row"]) %></b><span class="size"><%= h(row["size"]) %></span><span><%= h(row["text"]) %></span></div>
+<%- end -%>
+</div>
+<%- end -%>
+<%- estimate = @data["estimate"] -%>
+<div class="estimate"><div class="points"><%= points %></div><div class="view">Claude recommends <%= estimate_words %></div>
+<%= h(estimate["argument"]) %>
+<%- if estimate["comparisons"] -%>
+<div class="compare">
+<%- estimate["comparisons"].each do |other| -%>
+<div><b><%= h(other["points"]) %></b><span><%= h(other["ticket"]) %></span><span><%= h(other["text"]) %></span></div>
+<%- end -%>
+</div>
+<%- end -%>
+<%- if estimate["changes_if"] -%>
+<div class="changes-if"><b>It becomes <%= h(estimate["changes_if"]["points"]) %> if</b> <%= h(estimate["changes_if"]["when"]) %></div>
+<%- end -%>
+</div>
+</div>
+
+<div class="cols closing">
+<div><h2><i>10</i>My recommendation <small>This is my view. It is not a finding.</small></h2>
+<div class="recommendation"><div class="view">Claude recommends</div>
+<b><%= h(@data["recommendation"]["option"]) %>.</b> <%= h(@data["recommendation"]["why"]) %><br>
+<b>The strongest case against it:</b> <%= h(@data["recommendation"]["against"]) %></div></div>
+<div><h2><i>11</i>What I did not check</h2>
+<div class="box"><%= h(@data["not_checked"].join(" ")) %></div></div>
+</div>
+</div>
+
+<%# ---------------------------------------------------------------- Sheet 3: blind spots, for the owner %>
+<div class="sheet sheet-3">
+<div class="title"><h1><%= h(ticket["key"]) %>: blind spots in the ticket</h1>
+<div class="meta">Sheet 3, for you &middot; <%= h(ticket["assessed_on"]) %><br>This sheet lists what the PM could not see from the screen. You explain it in your own words.</div></div>
+
+<div class="box intro"><% if @data["blind_spots"].empty? %>I found no blind spot in the ticket.<% else %>The PM wrote the ticket from what the screen shows. Each block below is one thing the screen does not show. The blocks are in order of importance. Nothing here is a fault in the PM's work.<% end %></div>
+
+<%- graded(@data["blind_spots"]).each_with_index do |spot, index| -%>
+<div class="spot"><div class="spot-head"><b><%= index + 1 %></b><%= h(spot["title"]) %> <span class="pill right grade-<%= spot["grade"] %>"><%= spot["grade"].capitalize %></span></div>
+<div class="spot-body"><div><span class="label">What the PM sees</span><%= h(spot["pm_sees"]) %></div><div><span class="label">What is true</span><%= h(spot["truth"]) %></div><div><span class="label">If we ignore it</span><%= h(spot["if_ignored"]) %></div><div><span class="label">What you can tell the PM or ask</span><%= h(spot["tell_or_ask"]) %></div></div></div>
+<%- end -%>
+
+<%- unchanged = @data["does_not_change"] -%>
+<div class="cols <%= unchanged ? "last" : "one" %>">
+<%- if unchanged -%>
+<div><h2><i>13</i>What does not change</h2>
+<div class="box"><%= unchanged.map { |line| h(line) }.join("<br>") %></div></div>
+<%- end -%>
+<div><h2><i><%= unchanged ? 14 : 13 %></i>Questions for other people <small>These are drafts. You ask them.</small></h2>
+<div class="box white">
+<%- if @data["questions_for_others"].empty? -%>
+I have no question for other people.
+<%- end -%>
+<%- @data["questions_for_others"].each do |question| -%>
+<div class="draft"><b><%= h(question["to"]) %>:</b> <%= h(question["text"]) %></div>
+<%- end -%>
+</div></div>
+</div>
+</div>
+</body></html>

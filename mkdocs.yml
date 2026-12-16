@@ -49,6 +49,7 @@ nav:
       - Choosing a lane: guides/index.md
       - A small fix: guides/small-fix.md
       - A story: guides/story.md
+      - Assess a card: guides/assess.md
   - Reference:
       - Components (hooks & skills): components.md
       - Configuration: configuration.md

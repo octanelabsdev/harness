@@ -1,0 +1,73 @@
+# Assess a card
+
+`assess` breaks one card down technically before anyone plans or builds it. The card comes from
+product: `product-manager` picked it and `story-writer` made it ready. `assess` reads the card and the
+code, checks its reading of the request with you, and writes a three-sheet page. You read the page and
+decide what to build.
+
+Adapted from Mike's `/assess` skill in Veronica, his harness.
+
+## Where it sits
+
+```text
+product-manager ranks → story-writer writes the card → assess breaks it down → you decide → product-manager dispatches
+```
+
+Your decision sends the work on:
+
+| You decide… | What happens next |
+|---|---|
+| Build as asked | `product-manager` dispatches the card |
+| Build less, or split it | `story-writer` changes the card or writes several cards |
+| Build nothing | `product-manager` moves the card to Not Now |
+| Wait for answers | The card stays off the frontier, with its question for a named person |
+
+You can also run it by hand at any time:
+
+```text
+/assess ABC-1234
+```
+
+## What you get
+
+A PDF of three sheets, and the same page as HTML:
+
+1. **What you need to judge:** the request in plain words, five checks, a picture, and your questions.
+2. **The support:** what Claude found, the options (always starting with "build nothing"), the risks,
+   the blast radius, an estimate and a recommendation.
+3. **The blind spots:** what the person who wrote the ticket could not see from the screen.
+
+Every finding is tagged `read` (Claude saw it), `inferred` (Claude concluded it) or `from_owner` (you
+said it). Every count names the date of its data.
+
+## How a run goes
+
+`assess` only reads. It writes no code and posts nothing. It stops twice:
+
+1. **After a first look**, it gives you the request in two sentences and up to four questions. It does no
+   deep work until you answer, so a misread request costs minutes, not an afternoon.
+2. **When the page is ready**, it waits for your decision.
+
+The scripts in `skills/assess/bin/` hold the steps in order and check the page. `assess_step` refuses the
+deep work before your answers are recorded. `assess_page` refuses a data file with a section missing,
+and fails unless the PDF has exactly three sheets.
+
+## What it needs
+
+- Ruby 3.1 or newer.
+- Google Chrome, to print the PDF. Set `ASSESS_CHROME` if Chrome is not in the usual place on a Mac.
+- The `sqlite3` command.
+
+## Today, and what changes
+
+This release carries Mike's skill as he wrote it. It reads Jira tickets, and it keeps its settings and
+its pages in `~/assessments/` (`settings.yml` there; copy it from `skills/assess/settings.example.yml`).
+
+The next releases fit it to the harness:
+
+- it reads the card from any tracker through `.claude/tracker.md`;
+- it keeps each page in your project's notes folder;
+- `product-manager` will not dispatch a card that came from a ticket until it has a recorded assessment
+  and your decision;
+- after you decide, it can share the page as a private claude.ai page or attach the PDF to the card,
+  asking you each time.

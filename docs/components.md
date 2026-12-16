@@ -323,6 +323,14 @@ work merges, product-manager closes the card and recomputes the frontier.
 tracker; see [configuration.md](configuration.md#field-semantics). Fizzy's delete operations stay
 withheld by design. `local` runs the pipeline on the `stories/` files with no tracker at all.
 
+### `assess`
+Breaks one ready card down technically before anyone plans it: reads the card, the linked tickets and
+the code, checks its reading with you, then writes a three-sheet page (options starting with "build
+nothing", risks, blast radius, estimate, recommendation, blind spots). It only reads and posts nothing.
+`skills/assess/bin/assess_step` keeps the steps in order, and `assess_page` refuses an incomplete data
+file and any PDF that is not exactly three sheets. Adapted from Mike's `/assess` skill in Veronica, his
+harness. See [Assess a card](guides/assess.md).
+
 ### `bookshelf`
 Reads your own reference books (EPUBs and PDFs) in place via `${CLAUDE_PLUGIN_ROOT}/tools/tome.sh`, so a
 design/idiom/convention call can be grounded in — and quote — a primary source instead of memory.

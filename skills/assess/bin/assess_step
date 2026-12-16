@@ -1,0 +1,80 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# bin/assess_step - mark one step of an assessment done, with the evidence that it happened.
+#
+# Refuses a step while an earlier one is outstanding. The deep work (step 3) cannot be marked
+# before the check with the owner (step 2). Each step names the fields it needs. Step 4 needs none: the
+# script reads assessment.json and counts the sheets of the PDF itself. Step 6 looks up the row
+# that bin/assess_record wrote.
+#
+# Usage:
+#   bin/assess_step --dir DIR                              show the six steps
+#   bin/assess_step --dir DIR --next                       the next step and the fields it needs
+#   bin/assess_step --dir DIR first_look ticket="ABC-1" linked_tickets="none" ...
+#   bin/assess_step --dir DIR write_page
+#
+# DIR is the ticket's folder, <home>/<KEY>/. The marks go in DIR/steps.json.
+
+abort("assess needs Ruby 3.1 or newer. This is Ruby #{RUBY_VERSION}.") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.1")
+
+require "fileutils"
+require "optparse"
+
+require_relative "../lib/assess_checklist"
+
+options = { dir: nil, next_only: false }
+parser = OptionParser.new do |opts|
+  opts.banner = "Usage: bin/assess_step --dir DIR [<step> field=\"text\" ...]"
+  opts.on("--dir DIR", "The ticket's assessment folder") { |value| options[:dir] = value }
+  opts.on("--next", "Print the next outstanding step and what it needs") { options[:next_only] = true }
+  opts.on("-h", "--help") do
+    puts File.read(__FILE__).lines[3..16].map { |line| line.sub(/\A# ?/, "") }.join
+    exit(0)
+  end
+end
+parser.parse!
+
+unless options[:dir]
+  warn(parser.banner)
+  exit(2)
+end
+
+FileUtils.mkdir_p(options[:dir])
+checklist = Assess::AssessChecklist.new(options[:dir])
+
+begin
+  if options[:next_only]
+    key = checklist.pending.first
+    if key.nil?
+      puts "every step is done."
+    else
+      step = Assess::AssessChecklist.step(key)
+      puts "next   #{step.key}  --  #{step.title}"
+      puts "needs  #{checklist.needs(step).join("\n       ")}"
+    end
+    exit(0)
+  end
+
+  key, *pairs = ARGV
+
+  if key.nil?
+    puts checklist.report
+    puts
+    puts(checklist.complete? ? "all steps done." : "#{checklist.pending.size} outstanding: #{checklist.pending.join(", ")}")
+    exit(checklist.complete? ? 0 : 1)
+  end
+
+  evidence = pairs.to_h do |pair|
+    field, text = pair.split("=", 2)
+    abort("assess_step: write each field as name=\"text\"; got #{pair.inspect}") if text.nil?
+    [field, text]
+  end
+
+  checklist.complete!(key, evidence)
+  remaining = checklist.pending
+  puts "marked #{key}."
+  puts(remaining.empty? ? "all steps done." : "next   #{remaining.first}")
+rescue Assess::AssessChecklist::Error, Assess::AssessmentStore::Error => e
+  abort("assess_step: #{e.message}")
+end

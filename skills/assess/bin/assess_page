@@ -1,0 +1,38 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# bin/assess_page - turn one assessment.json into the three-sheet PDF.
+#
+# Validates the data, fills template/page.html.erb, prints with headless Chrome, and counts
+# the sheets. Exits non-zero unless the PDF has exactly three sheets. When it reports four, shorten
+# the data. The layout and the type sizes do not change.
+#
+# Usage:
+#   bin/assess_page PATH/assessment.json      writes <KEY>-assessment.html and .pdf beside it
+#   bin/assess_page --check PATH              validates only, prints nothing when the file is good
+#
+# ASSESS_CHROME sets the Chrome binary. The default is the Google Chrome app on a Mac.
+
+abort("assess needs Ruby 3.1 or newer. This is Ruby #{RUBY_VERSION}.") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.1")
+
+require_relative "../lib/assessment_page"
+
+check_only = ARGV.delete("--check")
+path = ARGV.first
+
+if path.nil? || %w[-h --help].include?(path)
+  puts File.read(__FILE__).lines[3..13].map { |line| line.sub(/\A# ?/, "") }.join
+  exit(path ? 0 : 2)
+end
+
+begin
+  abort("assess_page: no file at #{path}") unless File.file?(path)
+
+  assessment = Assess::Assessment.load(path).validate!
+  exit(0) if check_only
+
+  pdf = Assess::AssessmentPage.new(assessment).print!(File.dirname(File.expand_path(path)))
+  puts "#{Assess::AssessmentPage::SHEETS} sheets  #{pdf}"
+rescue Assess::Assessment::Invalid, Assess::AssessmentPage::Error => e
+  abort("assess_page: #{e.message}")
+end
