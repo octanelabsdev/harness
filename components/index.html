@@ -13,7 +13,7 @@
         <link rel="canonical" href="https://harness.octanelabs.dev/components/">
       
       
-        <link rel="prev" href="../guides/story/">
+        <link rel="prev" href="../guides/assess/">
       
       
         <link rel="next" href="../configuration/">
@@ -537,6 +537,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../guides/assess/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Assess a card
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -808,6 +836,17 @@
     <span class="md-ellipsis">
       
         product-manager
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#assess" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        assess
       
     </span>
   </a>
@@ -1248,6 +1287,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#assess" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        assess
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#bookshelf" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1653,9 +1703,19 @@ nothing open. <code>ruby ${CLAUDE_PLUGIN_ROOT}/tools/frontier.rb stories/</code>
 session gets pointers only: the card's path, the decisions it rests on, and the base commit. When the
 work merges, product-manager closes the card and recomputes the frontier.</p>
 <p><strong>Tracker:</strong> <code>/harness:init --tracker fizzy|github|jira|local</code> (Fizzy is the default) writes
-<code>.claude/tracker.md</code>. The doc says how both skills create, link, find, label and close cards on that
-tracker; see <a href="../configuration/#field-semantics">configuration.md</a>. Fizzy's delete operations stay
-withheld by design. <code>local</code> runs the pipeline on the <code>stories/</code> files with no tracker at all.</p>
+<code>.claude/tracker.md</code>. The doc says how story-writer, product-manager and assess read, create, link, find,
+label, close and attach to cards on that tracker. Attach posts outside the machine, so it asks you each
+time. A <code>.claude/tracker.md</code> written by an earlier release keeps its old operations: copy the Read and
+Attach lines from <code>trackers/&lt;name&gt;.md</code> in the plugin. See
+<a href="../configuration/#field-semantics">configuration.md</a>. Fizzy's delete operations stay withheld by design.
+<code>local</code> runs the pipeline on the <code>stories/</code> files with no tracker at all.</p>
+<h3 id="assess"><code>assess</code><a class="headerlink" href="#assess" title="Permanent link">&para;</a></h3>
+<p>Breaks one ready card down technically before anyone plans it: reads the card, the linked tickets and
+the code, checks its reading with you, then writes a three-sheet page (options starting with "build
+nothing", risks, blast radius, estimate, recommendation, blind spots). It only reads and posts nothing.
+<code>skills/assess/bin/assess_step</code> keeps the steps in order, and <code>assess_page</code> refuses an incomplete data
+file and any PDF that is not exactly three sheets. Adapted from Mike's <code>/assess</code> skill in Veronica, his
+harness. See <a href="../guides/assess/">Assess a card</a>.</p>
 <h3 id="bookshelf"><code>bookshelf</code><a class="headerlink" href="#bookshelf" title="Permanent link">&para;</a></h3>
 <p>Reads your own reference books (EPUBs and PDFs) in place via <code>${CLAUDE_PLUGIN_ROOT}/tools/tome.sh</code>, so a
 design/idiom/convention call can be grounded in — and quote — a primary source instead of memory.
@@ -1744,7 +1804,7 @@ turns it off.</p>
       <nav class="md-footer__inner md-grid" aria-label="Footer" >
         
           
-          <a href="../guides/story/" class="md-footer__link md-footer__link--prev" aria-label="Previous: A story">
+          <a href="../guides/assess/" class="md-footer__link md-footer__link--prev" aria-label="Previous: Assess a card">
             <div class="md-footer__button md-icon">
               
               <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
@@ -1754,7 +1814,7 @@ turns it off.</p>
                 Previous
               </span>
               <div class="md-ellipsis">
-                A story
+                Assess a card
               </div>
             </div>
           </a>
