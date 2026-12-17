@@ -78,6 +78,20 @@ which git ignores:
 { "env": { "ASSESS_HOME": "~/path/to/your/notes/<project>/assessments" } }
 ```
 
+## The proof next to the card
+
+When you hand over with `card="stories/<id>.yaml"`, `assess` copies the record and the PDF next to the
+card:
+
+```text
+stories/<id>.assessment/record.json      the record, with your decision quoted
+stories/<id>.assessment/assessment.pdf   the three sheets
+```
+
+Commit that folder with the card, so the team and reviewers see what was decided. Hand-over refuses a
+record with no decision, so a proof always carries one. Assessing the card again replaces the proof; the
+home folder keeps every earlier record.
+
 ## Today, and what changes
 
 `assess` reads the card through the **Read** operation in your project's `.claude/tracker.md`, so it
@@ -91,7 +105,7 @@ Its own settings (the apps, their docs, the core areas file and the story point 
 
 The next releases:
 
-- `product-manager` will not dispatch a card that came from a ticket until it has a recorded assessment
-  and your decision;
+- a per-project switch, `components.assess_gate`, will make the pipeline gate and `product-manager`
+  refuse to dispatch a card until its proof is in `stories/<id>.assessment/`;
 - after you decide, it can share the page as a private claude.ai page or attach the PDF to the card,
   asking you each time.

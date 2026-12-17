@@ -5,8 +5,8 @@
 #
 # Refuses a step while an earlier one is outstanding. The deep work (step 3) cannot be marked
 # before the check with the owner (step 2). Each step names the fields it needs. Step 4 needs none: the
-# script reads assessment.json and counts the sheets of the PDF itself. Step 6 looks up the row
-# that bin/assess_record wrote.
+# script reads assessment.json and counts the sheets of the PDF itself. Step 6 looks up the record
+# that bin/assess_record wrote and copies it, with the PDF, next to the card.
 #
 # Usage:
 #   bin/assess_step --dir DIR                              show the six steps

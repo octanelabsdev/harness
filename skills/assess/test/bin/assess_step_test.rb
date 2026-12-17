@@ -145,7 +145,20 @@ describe(Assess::AssessChecklist) do
   end
 
   describe "hand_over" do
-    let(:hand_over) { { "record" => "DS-0000/records/2026-12-13T100000Z", "architecture_docs" => "none", "core_areas" => "none" } }
+    let(:hand_over) do
+      { "record" => "DS-0000/records/2026-12-13T100000Z", "card" => "none", "architecture_docs" => "none", "core_areas" => "none" }
+    end
+    let(:stories) { File.join(dir, "repo", "stories") }
+    let(:card) do
+      FileUtils.mkdir_p(stories)
+      File.join(stories, "S-1.yaml").tap { |path| File.write(path, "id: S-1\ntitle: Skip one payment\n") }
+    end
+
+    def record(decision: "\"Build less. Option B.\"", ticket: nil)
+      data = JSON.parse(File.read(fixture))
+      data["ticket"]["key"] = ticket if ticket
+      store.record(project: "acme", assessment: Assess::Assessment.new(data), decision: decision)
+    end
 
     before { mark_through("owner_decides") }
 
@@ -156,18 +169,53 @@ describe(Assess::AssessChecklist) do
     end
 
     it "is refused when the record is for another ticket" do
-      other = JSON.parse(File.read(fixture))
-      other["ticket"]["key"] = "DS-0009"
-      id = store.record(project: "acme", assessment: Assess::Assessment.new(other))
+      id = record(ticket: "DS-0009")
 
       refusal(%r{record #{id} is for DS-0009, not DS-0000}) { checklist.complete!("hand_over", hand_over.merge("record" => id)) }
     end
 
-    it "completes the checklist when the record is for this ticket" do
-      id = store.record(project: "acme", assessment: Assess::Assessment.load(fixture))
-      checklist.complete!("hand_over", hand_over.merge("record" => id))
+    it "is refused when the record has no decision, so no proof can lack one" do
+      id = record(decision: nil)
+
+      refusal(/record #{id} has no decision. Record it again with --decision/) do
+        checklist.complete!("hand_over", hand_over.merge("record" => id, "card" => card))
+      end
+      refute(Dir.exist?(File.join(stories, "S-1.assessment")), "a proof was written without a decision")
+    end
+
+    it "completes with no card and writes nothing into the repo" do
+      checklist.complete!("hand_over", hand_over.merge("record" => record))
 
       assert(checklist.complete?, "the checklist is not complete after hand_over")
+      refute(Dir.exist?(stories), "hand_over wrote into the repo with no card")
+    end
+
+    it "puts the record and the PDF next to the card, where the dispatch gate looks" do
+      id = record
+      checklist.complete!("hand_over", hand_over.merge("record" => id, "card" => card))
+
+      proof = File.join(stories, "S-1.assessment")
+      assert_equal(["assessment.pdf", "record.json"], Dir.children(proof).sort)
+      assert_equal({ "id" => id, "ticket" => "DS-0000", "decision" => "\"Build less. Option B.\"" },
+                   JSON.parse(File.read(File.join(proof, "record.json"))).slice("id", "ticket", "decision"))
+      assert_equal(File.binread(File.join(dir, "DS-0000-assessment.pdf")), File.binread(File.join(proof, "assessment.pdf")))
+      assert_equal(proof, checklist.done.dig("hand_over", "evidence", "proof"))
+    end
+
+    it "replaces an older proof when the card is assessed again" do
+      checklist.complete!("hand_over", hand_over.merge("record" => record(decision: "\"First.\""), "card" => card))
+      steps = JSON.parse(File.read(checklist.path))
+      steps["steps"].delete("hand_over")
+      File.write(checklist.path, JSON.generate(steps))
+      checklist.complete!("hand_over", hand_over.merge("record" => record(decision: "\"Second.\""), "card" => card))
+
+      assert_equal("\"Second.\"", JSON.parse(File.read(File.join(stories, "S-1.assessment", "record.json")))["decision"])
+    end
+
+    it "is refused when the card path names no file" do
+      refusal(/no card at .*S-9.yaml/) do
+        checklist.complete!("hand_over", hand_over.merge("record" => record, "card" => File.join(stories, "S-9.yaml")))
+      end
     end
   end
 

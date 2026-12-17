@@ -1,7 +1,9 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
 require "time"
+require "yaml"
 
 require_relative "assessment_page"
 require_relative "assessment_store"
@@ -13,7 +15,8 @@ require_relative "assessment_store"
 # and the owner's answers, each as its own field, so "asked the owner" with nothing quoted is refused.
 #
 # Two steps are checked and not only reported. Step 4 reads the data file and counts the sheets of
-# the PDF. Step 6 looks up the record.
+# the PDF. Step 6 looks up the record and copies it, with the PDF, next to the card as the proof that
+# the dispatch gate reads.
 #
 # THE HONEST LIMIT, as in the review checklist: the other fields are self-reported. An agent can
 # write an answer the owner never gave. What this buys is that a skipped step becomes a false statement
@@ -50,6 +53,7 @@ module Assess
       }),
       Step.new(key: "hand_over", title: "Hand over", fields: {
         "record" => "The record id that bin/assess_record printed.",
+        "card" => "The path of the card's YAML in stories/, or \"none\" when the ticket has no card yet.",
         "architecture_docs" => "The additions proposed to the architecture docs, or \"none\".",
         "core_areas" => "The additions proposed to the core areas file, or \"none\".",
       }),
@@ -150,8 +154,40 @@ module Assess
 
       ticket = done.dig("first_look", "evidence", "ticket")
       raise Error, "record #{id} is for #{row["ticket"]}, not #{ticket}." unless row["ticket"] == ticket
+      raise Error, "record #{id} has no decision. Record it again with --decision \"<the owner's words>\"." if row["decision"].to_s.strip.empty?
 
-      evidence
+      return evidence if evidence["card"].casecmp?("none")
+
+      evidence.merge("proof" => copy_proof(evidence["card"], row))
+    end
+
+    # The proof goes next to the card, stories/<id>.assessment/, so the dispatch gate can check it in
+    # the repo. Each file is written under a temporary name and renamed, and a new assessment replaces
+    # the old proof; the history stays in the home folder.
+    def copy_proof(card, row)
+      raise Error, "no card at #{card}. Give the path of its YAML in stories/, or \"none\"." unless File.file?(card)
+
+      card_id = (YAML.safe_load_file(card) || {})["id"].to_s
+      raise Error, "#{card} has no id." if card_id.strip.empty?
+
+      pdf = File.join(@dir, "#{row["ticket"]}-assessment.pdf")
+      raise Error, "no #{File.basename(pdf)} in #{@dir}. Run bin/assess_page." unless File.file?(pdf)
+
+      proof = File.join(File.dirname(card), "#{card_id}.assessment")
+      FileUtils.mkdir_p(proof)
+      place(File.join(proof, "record.json")) { |temp| File.write(temp, "#{JSON.pretty_generate(row)}\n") }
+      place(File.join(proof, "assessment.pdf")) { |temp| FileUtils.cp(pdf, temp) }
+      proof
+    rescue Psych::Exception => e
+      raise Error, "#{card} is not readable YAML: #{e.message}"
+    rescue SystemCallError => e
+      raise Error, "could not write the proof next to #{card}: #{e.message}"
+    end
+
+    def place(file)
+      temp = "#{file}.#{Process.pid}.tmp"
+      yield temp
+      File.rename(temp, file)
     end
   end
 end

@@ -26,7 +26,7 @@ Read `<home>/settings.yml` before step 1. If it does not exist, stop. Tell the o
 
 ## The rules
 
-1. **Read only.** Write no code. Change no data. Write no file into a code repository.
+1. **Read only.** Write no code. Change no data. Write no file into a code repository, except the proof that step 6 writes next to the card.
 2. **Post nothing.** No ticket comment, no pull request comment, no message. The owner talks to the PM.
 3. **Ask the owner only what you cannot find yourself.** Search the code, the tickets and the data first.
 4. **Every count names the date of the data.** The script refuses a count with no date.
@@ -192,10 +192,10 @@ Wait for the decision: build nothing, build less, build as asked, split it, or w
 4. Tell the owner that the plan's first line must name this page and the decision.
 
 ```bash
-<skill>/bin/assess_step --dir <dir> hand_over record="<record id>" architecture_docs="..." core_areas="..."
+<skill>/bin/assess_step --dir <dir> hand_over record="<record id>" card="stories/<id>.yaml" architecture_docs="..." core_areas="..."
 ```
 
-The script looks up the record and refuses an id that is not for this ticket.
+The script looks up the record. It refuses an id that is not for this ticket, and a record with no decision. When `card` names the card's YAML, it copies the record and the PDF to `stories/<id>.assessment/`. That folder is the proof that the dispatch gate checks, so commit it with the card. Write `card="none"` when the ticket has no card yet.
 
 ## The last message
 
