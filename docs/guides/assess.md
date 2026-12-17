@@ -80,12 +80,17 @@ which git ignores:
 
 ## Today, and what changes
 
-This release carries Mike's skill as he wrote it. It reads Jira tickets, and it keeps its settings and
-its pages in `~/assessments/` (`settings.yml` there; copy it from `skills/assess/settings.example.yml`).
+`assess` reads the card through the **Read** operation in your project's `.claude/tracker.md`, so it
+works with Fizzy, GitHub, Jira or the local `stories/` files. It never calls a tracker's API with your
+token: if the doc or the connector lacks an operation, it names it and stops. A `.claude/tracker.md`
+from an earlier release has no Read line; copy the Read and Attach lines from `trackers/<name>.md` in the
+plugin.
 
-The next releases fit it to the harness:
+Its own settings (the apps, their docs, the core areas file and the story point field) are in
+`settings.yml` in the home folder; copy it from `skills/assess/settings.example.yml`.
 
-- it reads the card from any tracker through `.claude/tracker.md`;
+The next releases:
+
 - `product-manager` will not dispatch a card that came from a ticket until it has a recorded assessment
   and your decision;
 - after you decide, it can share the page as a private claude.ai page or attach the PDF to the card,

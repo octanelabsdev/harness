@@ -71,8 +71,8 @@ prioritization, not exemptions.
 
 ## Your tracker: `.claude/tracker.md`
 `/harness:init --tracker fizzy|github|jira|local` records the project's tracker in `.claude/harness.json`
-and writes `.claude/tracker.md`. That file defines the five operations: create, block, frontier, label
-and close. It also maps the roles ready, blocked and needs-human, and holds the project's details (board,
+and writes `.claude/tracker.md`. That file defines the operations: read, create, block, frontier, label,
+close and attach (attach posts outside the machine, so ask the user each time). It also maps the roles ready, blocked and needs-human, and holds the project's details (board,
 repo, Jira key). Read it before acting on the tracker and follow it. If it's missing, tell the user to run
 `/harness:init --tracker <name>`, and don't guess the tracker. A Jira connector is the user's to set up.
 If the doc names an operation the connector lacks, say which one and stop. Never reach around a connector

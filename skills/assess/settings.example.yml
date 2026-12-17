@@ -6,20 +6,10 @@
 # A short name for your project. Each recorded assessment carries it.
 project: "acme"
 
-# Where the tickets are. The steps in the skill are written for Jira. For another tracker, keep
-# the same keys and say in `notes` how to read a ticket there.
-tracker:
-  kind: "jira"
-  site: "yourcompany.atlassian.net"
-  project: "ABC"
-  # The field that holds story points. In Jira this is a custom field.
-  story_points_field: "customfield_10004"
-  # Used only when the session has no connector for the tracker. The file holds the two
-  # variables. Their values are never printed or stored.
-  env_file: "~/code/main-app/.env"
-  env_user: "JIRA_USER"
-  env_token: "JIRA_TOKEN"
-  notes: ""
+# The tracker's field that holds story points, used to find tickets to compare an estimate with.
+# In Jira this is a custom field. Leave it empty if the tracker has none. How to reach the tracker
+# is the project's .claude/tracker.md, not this file.
+story_points_field: "customfield_10004"
 
 # The apps a ticket can touch, and where the architecture docs of each one are.
 apps:

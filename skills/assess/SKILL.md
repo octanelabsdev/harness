@@ -16,11 +16,13 @@ One ticket goes in. One PDF of three sheets comes out. The owner reads sheet 1 a
 
 - **The skill folder** is the folder this file is in. It holds the scripts (`bin/`), the page template (`template/`) and a made-up example of the data file (`example/assessment.json`). Write nothing there.
 - **The home folder** belongs to the owner. The default is `~/assessments/`. The variable `ASSESS_HOME` names another one. It holds:
-  - `settings.yml`: the tracker, the apps, the docs folder of each app, and the core areas file.
+  - `settings.yml`: the apps, the docs folder of each app, the core areas file and the story point field.
   - one folder for each ticket, `<home>/<KEY>/`. Below, `<dir>` is that folder.
   - the record of each finished assessment, `<home>/<KEY>/records/<time>/record.json`. Recording a ticket again adds a folder and keeps the old ones.
 
 Read `<home>/settings.yml` before step 1. If it does not exist, stop. Tell the owner to copy `settings.example.yml` from the skill folder to `<home>/settings.yml` and fill it in.
+
+**The tracker** is the project's `.claude/tracker.md`. It says how to read a card on this project's tracker. If the file is missing, stop and tell the owner to run `/harness:init --tracker <name>`. If it has no **Read** line, it comes from an earlier release: tell the owner to copy the Read and Attach lines from `trackers/<name>.md` in the harness plugin, and stop.
 
 ## The rules
 
@@ -32,7 +34,7 @@ Read `<home>/settings.yml` before step 1. If it does not exist, stop. Tell the o
 6. **Give no options and no estimate while you lack a fact that changes the answer.** End the step with one question for one named person.
 7. **Estimates assume AI-assisted work.** The number is the time people need for decisions, approvals and checking the screen.
 8. **Write only the data file. The template makes the page.** The page comes from `assessment.json` and the fixed template.
-9. **Never print the tracker token.** Never store it.
+9. **Reach the tracker only as `.claude/tracker.md` says.** If an operation is missing there or in the connector, name it and stop. Never call the tracker's API with the owner's token.
 
 ## The scripts
 
@@ -54,7 +56,7 @@ Mark each step when you finish it. The script refuses a step while an earlier st
 
 Read. Do no deep work yet.
 
-1. Read the ticket, its comments and its list of attachments. Use the tracker's connector if the session has one. If not, use the tracker's API with the two variables that `settings.yml` names. Load them in the shell from the file that `settings.yml` names. Do not print them.
+1. Read the ticket, its comments and its list of attachments, with the **Read** operation in `.claude/tracker.md`.
 2. Read every linked ticket. Search the tracker for other tickets on the same subject, and read them.
 3. Search for pull requests that name those tickets, in each app. Write "none" if none exist.
 4. Download the attachments into a new, empty folder: `<dir>/attachments/`. Look at each one.
@@ -98,7 +100,7 @@ Read only.
 - **Read the data.** `settings.yml` says where counts come from. For each count, keep the query. Find the date of the newest record, and name that date with the count.
 - **Read errors and logs from production**, where they help.
 - **The core areas file.** `settings.yml` names it. A change that touches a listed area gets the "Core logic" flag. So does anything that fits the `always_core` rule in `settings.yml`, in any file. Measure the other files that the change touches too: their size and their callers.
-- **Find comparison tickets** for the estimate. Take two or three finished tickets and their story points from the tracker's story point field.
+- **Find comparison tickets** for the estimate. Take two or three finished tickets and their story points from the field that `settings.yml` names. If it names none, ask the owner which finished tickets to compare with.
 
 ```bash
 <skill>/bin/assess_step --dir <dir> deep_work counts="<each query and its data date, or none>" \
