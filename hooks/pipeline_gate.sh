@@ -4,6 +4,8 @@
 # `.claude/current-story.yaml` PASSES the DoR lint (tools/dor_lint.rb — the verdict is COMPUTED, not a
 # self-written stamp), or an explicit `.claude/.small-fix` bypass is declared. Tests, config, docs, and
 # .claude/ are never gated. Inert unless components.pipeline_gate is true in .claude/harness.json.
+# With components.assess_gate also on, the card needs stories/<id>.assessment/record.json with the
+# owner's decision (written by the assess skill's hand-over).
 # Per-repo: WARN (default) / BLOCK (touch .claude/.pipeline-block).
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
@@ -44,11 +46,20 @@ story="$cdir/current-story.yaml"; lint="$HERE/../tools/dor_lint.rb"
 if [ -f "$story" ]; then
   if command -v ruby >/dev/null 2>&1 && [ -f "$lint" ]; then
     if verdict="$(ruby "$lint" "$story" 2>&1)"; then
-      exit 0                                   # dor_lint exit 0 = DoR: PASSED -> story backs the edit
-    fi
-    msg="Pipeline gate: .claude/current-story.yaml did not pass the DoR lint —
+      component_on assess_gate || exit 0       # dor_lint exit 0 = DoR: PASSED -> story backs the edit
+      # assess_gate also wants the proof that assess's hand-over writes next to the card, with a decision.
+      id="$(ruby -ryaml -e 'print YAML.safe_load_file(ARGV[0])["id"].to_s' "$story" 2>/dev/null)"
+      proof="stories/$id.assessment/record.json"
+      if [[ "$id" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] && [ -f "$repo/$proof" ] &&
+         [ -n "$(jq -r '.decision // empty' "$repo/$proof" 2>/dev/null)" ]; then
+        exit 0
+      fi
+      msg="Pipeline gate (assess_gate): card ${id:-?} has no assessment with your decision at $proof. Run /assess on the card and hand over with card=\"stories/${id:-<id>}.yaml\", then commit the proof — or declare independent small work via .claude/.small-fix."
+    else
+      msg="Pipeline gate: .claude/current-story.yaml did not pass the DoR lint —
 $verdict
 Fix the story until 'ruby dor_lint.rb' exits 0, or declare independent small work via .claude/.small-fix."
+    fi
   elif grep -qiE "DoR:[[:space:]]*PASSED" "$story" 2>/dev/null; then
     exit 0                                     # degraded fallback (no ruby): accept an explicit PASSED stamp
   else

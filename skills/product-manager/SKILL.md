@@ -50,6 +50,10 @@ next, compute the frontier and offer it.
    ```
    The pipeline gate re-runs `dor_lint` on that file, so a NOT-READY story can't authorize a build — the
    verdict is computed, not a stamp you write. Overwrite it when you promote the next item.
+
+   When `components.assess_gate` is on in `.claude/harness.json`, the card also needs
+   `stories/<id>.assessment/record.json` with the user's quoted decision. If it's missing, don't dispatch:
+   send the card to the `assess` skill, which writes that proof at hand-over once the user decides.
 4. **Dispatch by pointer.** One card goes to one fresh build session (or BYO agent from
    `.claude/agents/`). The hand-off holds only pointers:
    - the card's path;

@@ -105,6 +105,43 @@ out="$(run_pre "$R" "$R/lib/foo.rb")"
 [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)" = deny ] && ok "NOT-READY story + block: denies" || no "NOT-READY block: expected deny"
 rm -f "$R/.claude/.pipeline-block" "$R/.claude/current-story.yaml"
 
+# assess_gate: a DoR-passing card also needs stories/<id>.assessment/record.json with a decision.
+ACFG='{"components":{"pipeline_gate":true,"assess_gate":true},"stack":{"impl_dirs":["lib"],"ui_dirs":["app"],"operator_test_dir":"test/system","test_command":""}}'
+A="$(mkrepo "$ACFG")"
+cat > "$A/.claude/current-story.yaml" <<'YAML'
+id: STORY-1
+title: Admin sees their invitations
+budget: S
+source: PRD 3.2
+operator: admin
+goal: an admin sees the invitations they sent
+business_rules:
+  - id: BR1
+    predicate: an invitation belongs to the admin who created it
+acceptance_criteria:
+  - given: an admin with 2 sent invitations
+    when: they visit the Reviews page
+    then: they see both listed
+    covers: [BR1]
+    outcome_type: rendered
+out_of_scope:
+  - editing an invitation after it is sent
+YAML
+out="$(run_pre "$A" "$A/lib/foo.rb")"
+if printf '%s' "$out" | grep -q '"permissionDecision"'; then no "assess_gate, no proof: emitted a decision in warn mode"; else ok "assess_gate, no proof: no permissionDecision (warn)"; fi
+printf '%s' "$out" | grep -q 'stories/STORY-1.assessment/record.json' && ok "assess_gate, no proof: names the proof it needs" || no "assess_gate, no proof: expected the proof path in the advisory, got: $out"
+touch "$A/.claude/.pipeline-block"
+out="$(run_pre "$A" "$A/lib/foo.rb")"
+[ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)" = deny ] && ok "assess_gate, no proof + block: denies" || no "assess_gate block: expected deny"
+mkdir -p "$A/stories/STORY-1.assessment"
+printf '{"ticket":"ABC-1","decision":null}\n' > "$A/stories/STORY-1.assessment/record.json"
+out="$(run_pre "$A" "$A/lib/foo.rb")"
+[ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)" = deny ] && ok "assess_gate, proof without a decision: denies" || no "assess_gate: a proof with no decision was accepted"
+printf '{"ticket":"ABC-1","decision":"\\"Build less.\\""}\n' > "$A/stories/STORY-1.assessment/record.json"
+out="$(run_pre "$A" "$A/lib/foo.rb")"
+[ -z "$out" ] && ok "assess_gate, proof with a decision: silent allow" || no "assess_gate with proof: expected silence, got: $out"
+rm -rf "$A"
+
 # small-fix bypass -> advise, still no decision (no auto-approve)
 printf 'quick typo\n' > "$R/.claude/.small-fix"
 out="$(run_pre "$R" "$R/lib/foo.rb")"
