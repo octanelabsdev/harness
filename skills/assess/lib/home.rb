@@ -5,7 +5,7 @@ require "yaml"
 # Where the skill lives, and where one person keeps their assessments.
 #
 # The skill folder holds code and the template, and nothing a person edits. The home folder holds
-# what belongs to that person: settings.yml, one folder for each ticket, and the record database.
+# what belongs to that person: settings.yml, one folder for each ticket, and the records below each one.
 # ASSESS_HOME names another home folder. The specs set it, so that they never open the real one.
 module Assess
   ROOT = File.expand_path("..", __dir__)

@@ -1,104 +1,111 @@
 # frozen_string_literal: true
 
+require "fileutils"
 require "json"
-require "open3"
 require "time"
 
 require_relative "assessment"
 require_relative "home"
 
-# Where assessments are recorded: one table in a SQLite file in the home folder. It shells the
-# sqlite3 command and takes no gem, so the skill installs with nothing to bundle.
+# Where assessments are recorded: one folder for each recording, in the home folder.
 #
-# The row is the record. The data file and the PDF in the ticket's folder are working
-# copies. A row in a local database cannot be committed by accident, and the table can answer what
-# a folder of files cannot, such as how often an estimate was wrong.
+#   <home>/<KEY>/records/<recorded at>/record.json
 #
-# Recording a ticket again adds a row and keeps the old one, so the history of a ticket stays
-# readable. This class creates its own table and reads and writes no other.
+# The record is the file. assessment.json and the PDF in the ticket's folder are working copies, and
+# bin/assess_page prints the page again from the data a record keeps. Recording a ticket again adds a
+# folder and keeps the old ones, so the history of a ticket stays readable.
+#
+# Folders, not a database: several sessions can record at once, and the home folder can be on a
+# network share, where database locks are not safe. No two recordings write the same folder, and the
+# file is written under a temporary name and then renamed, so a reader never sees half a record.
 module Assess
   class AssessmentStore
     class Error < StandardError; end
 
-    FILE = "assessments.db"
+    RECORDS = "records"
+    FILE = "record.json"
     PATH_VARIABLE = "ASSESS_STORE"
+    NAME = /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
 
-    SCHEMA = <<~SQL
-      CREATE TABLE IF NOT EXISTS assessments (
-        id          INTEGER PRIMARY KEY,
-        project      TEXT NOT NULL,
-        ticket      TEXT NOT NULL,
-        recorded_at TEXT NOT NULL,
-        top_line    TEXT NOT NULL,
-        kind        TEXT,
-        estimate    INTEGER,    -- story points; null when the ticket cannot be assessed
-        decision    TEXT,       -- The owner's decision, quoted; null until the owner decides
-        data_as_of  TEXT,
-        data        TEXT NOT NULL  -- the whole assessment.json
-      );
-
-      CREATE INDEX IF NOT EXISTS idx_assessments_ticket ON assessments(project, ticket);
-    SQL
-
-    # ASSESS_STORE names another database file. The specs set it, so that they never open the
-    # real store.
+    # ASSESS_STORE names another folder. The tests set it, so that they never touch the real home.
     def self.path(env = ENV)
       chosen = env[PATH_VARIABLE].to_s.strip
-      chosen.empty? ? File.join(Home.dir(env), FILE) : File.expand_path(chosen)
+      chosen.empty? ? Home.dir(env) : File.expand_path(chosen)
     end
 
     def initialize(path: self.class.path)
       @path = path
-      run(SCHEMA)
     end
 
     # Validates first. An assessment that the page would refuse is not a record of anything.
+    # The id is the record's folder below the home: <KEY>/records/<recorded at>.
     def record(project:, assessment:, decision: nil, recorded_at: Time.now.utc.iso8601)
       assessment.validate!
       data = assessment.data
-      values = [project, data.dig("ticket", "key"), recorded_at, data["top_line"], data["kind"],
-                assessment.points, decision, data["data_as_of"], JSON.generate(data)]
+      ticket = data.dig("ticket", "key").to_s
+      raise Error, "the ticket key #{ticket.inspect} cannot name a folder" unless ticket.match?(NAME)
 
-      run(<<~SQL).strip.to_i
-        INSERT INTO assessments (project, ticket, recorded_at, top_line, kind, estimate, decision, data_as_of, data)
-        VALUES (#{values.map { |value| literal(value) }.join(", ")});
-        SELECT last_insert_rowid();
-      SQL
+      folder = claim_folder(ticket, recorded_at.delete(":"))
+      id = folder.delete_prefix("#{@path}/")
+      write(File.join(folder, FILE), {
+        "id" => id, "project" => project, "ticket" => ticket, "recorded_at" => recorded_at,
+        "top_line" => data["top_line"], "kind" => data["kind"], "estimate" => assessment.points,
+        "decision" => decision, "data_as_of" => data["data_as_of"], "data" => data,
+      })
+      id
     end
 
-    # Newest first. The data column is left out: a list of rows does not need the whole file.
+    # Newest first. The data is left out: a list of records does not need the whole file.
     def for_ticket(project, ticket)
-      rows("SELECT id, project, ticket, recorded_at, top_line, kind, estimate, decision, data_as_of " \
-           "FROM assessments WHERE project = #{literal(project)} AND ticket = #{literal(ticket)} ORDER BY id DESC;")
+      return [] unless ticket.to_s.match?(NAME)
+
+      Dir.glob(File.join(@path, ticket, RECORDS, "*", FILE))
+         .map { |file| read(file) }
+         .select { |row| row["project"] == project }
+         .sort_by { |row| [row["recorded_at"], row["id"]] }
+         .reverse
+         .map { |row| row.except("data") }
     end
 
     def find(id)
-      rows("SELECT * FROM assessments WHERE id = #{id.to_i};").first
+      ticket, records, stamp, *rest = id.to_s.split("/")
+      return nil unless rest.empty? && records == RECORDS && [ticket, stamp].all? { |part| part.to_s.match?(NAME) }
+
+      file = File.join(@path, ticket, RECORDS, stamp, FILE)
+      File.file?(file) ? read(file) : nil
     end
 
     private
 
-    # A SQLite string literal escapes one character, the single quote, by doubling it.
-    def literal(value)
-      case value
-      when nil then "NULL"
-      when Integer then value.to_s
-      else "'#{value.to_s.gsub("'", "''")}'"
+    # Dir.mkdir fails when the folder exists, so two recordings in the same second each get their own.
+    def claim_folder(ticket, stamp)
+      parent = File.join(@path, ticket, RECORDS)
+      FileUtils.mkdir_p(parent)
+      (1..).each do |n|
+        folder = File.join(parent, n == 1 ? stamp : "#{stamp}-#{n}")
+        begin
+          Dir.mkdir(folder)
+          return folder
+        rescue Errno::EEXIST
+          next
+        end
       end
+    rescue SystemCallError => e
+      raise Error, "could not make a record folder for #{ticket}: #{e.message}"
     end
 
-    def run(sql, *flags)
-      out, err, status = Open3.capture3("sqlite3", *flags, @path, stdin_data: sql)
-      raise Error, "sqlite3: #{err.strip}" unless status.success?
-
-      out
-    rescue Errno::ENOENT
-      raise Error, "sqlite3 is not installed, so nothing was recorded"
+    def write(file, hash)
+      temp = "#{file}.#{Process.pid}.tmp"
+      File.write(temp, JSON.pretty_generate(hash) + "\n")
+      File.rename(temp, file)
+    rescue SystemCallError => e
+      raise Error, "could not write #{file}: #{e.message}"
     end
 
-    def rows(sql)
-      out = run(sql, "-json")
-      out.strip.empty? ? [] : JSON.parse(out)
+    def read(file)
+      JSON.parse(File.read(file))
+    rescue JSON::ParserError => e
+      raise Error, "#{file} is not readable JSON: #{e.message}"
     end
   end
 end

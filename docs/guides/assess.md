@@ -56,7 +56,27 @@ and fails unless the PDF has exactly three sheets.
 
 - Ruby 3.1 or newer.
 - Google Chrome, to print the PDF. Set `ASSESS_CHROME` if Chrome is not in the usual place on a Mac.
-- The `sqlite3` command.
+
+## Where the record is kept
+
+Each finished assessment is a folder of its own, in the home folder:
+
+```text
+<home>/<KEY>/                         the working copies: assessment.json and the PDF
+<home>/<KEY>/records/<time>/record.json   one folder each time you record it
+```
+
+Assessing a card again adds a folder and keeps the old ones, so you can read how the estimate moved.
+`bin/assess_page` prints the page again from any record's data. Several sessions can record at once:
+no two recordings write the same file.
+
+The home folder is `~/assessments/` unless `ASSESS_HOME` names another. To keep a project's
+assessments in its notes folder, set it for yourself in that project's `.claude/settings.local.json`,
+which git ignores:
+
+```json
+{ "env": { "ASSESS_HOME": "~/path/to/your/notes/<project>/assessments" } }
+```
 
 ## Today, and what changes
 
@@ -66,7 +86,6 @@ its pages in `~/assessments/` (`settings.yml` there; copy it from `skills/assess
 The next releases fit it to the harness:
 
 - it reads the card from any tracker through `.claude/tracker.md`;
-- it keeps each page in your project's notes folder;
 - `product-manager` will not dispatch a card that came from a ticket until it has a recorded assessment
   and your decision;
 - after you decide, it can share the page as a private claude.ai page or attach the PDF to the card,

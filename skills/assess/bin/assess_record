@@ -1,16 +1,16 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# bin/assess_record - record one assessment in the local database.
+# bin/assess_record - record one assessment in the home folder.
 #
-# Validates assessment.json, then writes one row to the assessments table and prints the row id.
-# Recording the same ticket again adds a row and keeps the old one. Step 6 of /assess needs the id.
+# Validates assessment.json, then writes <home>/<KEY>/records/<time>/record.json and prints the record id.
+# Recording the same ticket again adds a folder and keeps the old ones. Step 6 of /assess needs the id.
 #
 # Usage:
 #   bin/assess_record PATH/assessment.json --decision "The owner's decision, quoted"
 #   bin/assess_record PATH/assessment.json --project NAME    in place of the project in settings.yml
 #
-# ASSESS_STORE names another database file. The default is assessments.db in the home folder.
+# ASSESS_STORE names another folder to record in. The default is the home folder.
 
 abort("assess needs Ruby 3.1 or newer. This is Ruby #{RUBY_VERSION}.") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.1")
 

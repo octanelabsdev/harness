@@ -18,7 +18,7 @@ One ticket goes in. One PDF of three sheets comes out. The owner reads sheet 1 a
 - **The home folder** belongs to the owner. The default is `~/assessments/`. The variable `ASSESS_HOME` names another one. It holds:
   - `settings.yml`: the tracker, the apps, the docs folder of each app, and the core areas file.
   - one folder for each ticket, `<home>/<KEY>/`. Below, `<dir>` is that folder.
-  - `assessments.db`: the record of finished assessments.
+  - the record of each finished assessment, `<home>/<KEY>/records/<time>/record.json`. Recording a ticket again adds a folder and keeps the old ones.
 
 Read `<home>/settings.yml` before step 1. If it does not exist, stop. Tell the owner to copy `settings.example.yml` from the skill folder to `<home>/settings.yml` and fill it in.
 
@@ -179,7 +179,7 @@ Wait for the decision: build nothing, build less, build as asked, split it, or w
 
 ## Step 6. Hand over
 
-1. Record the assessment. The command prints a row id.
+1. Record the assessment. The command prints the record id, which is the record's folder below the home.
 
    ```bash
    <skill>/bin/assess_record <dir>/assessment.json --decision "<the owner's words, quoted>"
@@ -190,10 +190,10 @@ Wait for the decision: build nothing, build less, build as asked, split it, or w
 4. Tell the owner that the plan's first line must name this page and the decision.
 
 ```bash
-<skill>/bin/assess_step --dir <dir> hand_over record="<row id>" architecture_docs="..." core_areas="..."
+<skill>/bin/assess_step --dir <dir> hand_over record="<record id>" architecture_docs="..." core_areas="..."
 ```
 
-The script looks up the row and refuses an id that is not for this ticket.
+The script looks up the record and refuses an id that is not for this ticket.
 
 ## The last message
 

@@ -13,7 +13,7 @@ require_relative "assessment_store"
 # and the owner's answers, each as its own field, so "asked the owner" with nothing quoted is refused.
 #
 # Two steps are checked and not only reported. Step 4 reads the data file and counts the sheets of
-# the PDF. Step 6 looks up the recorded row.
+# the PDF. Step 6 looks up the record.
 #
 # THE HONEST LIMIT, as in the review checklist: the other fields are self-reported. An agent can
 # write an answer the owner never gave. What this buys is that a skipped step becomes a false statement
@@ -49,7 +49,7 @@ module Assess
         "decision" => "The owner's decision, quoted.",
       }),
       Step.new(key: "hand_over", title: "Hand over", fields: {
-        "record" => "The row id that bin/assess_record printed.",
+        "record" => "The record id that bin/assess_record printed.",
         "architecture_docs" => "The additions proposed to the architecture docs, or \"none\".",
         "core_areas" => "The additions proposed to the core areas file, or \"none\".",
       }),
@@ -149,7 +149,7 @@ module Assess
       raise Error, "no recorded assessment has id #{id}. Run bin/assess_record and give the id it prints." unless row
 
       ticket = done.dig("first_look", "evidence", "ticket")
-      raise Error, "row #{id} is for #{row["ticket"]}, not #{ticket}." unless row["ticket"] == ticket
+      raise Error, "record #{id} is for #{row["ticket"]}, not #{ticket}." unless row["ticket"] == ticket
 
       evidence
     end

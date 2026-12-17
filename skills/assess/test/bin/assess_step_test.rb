@@ -9,12 +9,12 @@ require "minitest/autorun"
 require_relative "../../lib/assess_checklist"
 
 # The order is the reason this exists: the deep work must not start before the owner has confirmed the
-# request. Every example uses a scratch folder and a scratch database file.
+# request. Every example uses a scratch folder and a scratch store.
 describe(Assess::AssessChecklist) do
   let(:toolkit) { File.expand_path("../..", __dir__) }
   let(:fixture) { File.join(toolkit, "example", "assessment.json") }
   let(:dir) { Dir.mktmpdir("assess-step-test") }
-  let(:store) { Assess::AssessmentStore.new(path: File.join(dir, "scratch.db")) }
+  let(:store) { Assess::AssessmentStore.new(path: File.join(dir, "store")) }
   let(:checklist) { Assess::AssessChecklist.new(dir, store: store) }
 
   let(:first_look) do
@@ -145,25 +145,27 @@ describe(Assess::AssessChecklist) do
   end
 
   describe "hand_over" do
-    let(:hand_over) { { "record" => "1", "architecture_docs" => "none", "core_areas" => "none" } }
+    let(:hand_over) { { "record" => "DS-0000/records/2026-12-13T100000Z", "architecture_docs" => "none", "core_areas" => "none" } }
 
     before { mark_through("owner_decides") }
 
-    it "is refused when no row has that id" do
-      refusal(%r{no recorded assessment has id 1. Run bin/assess_record}) { checklist.complete!("hand_over", hand_over) }
+    it "is refused when no record has that id" do
+      refusal(%r{no recorded assessment has id DS-0000/records/2026-12-13T100000Z. Run bin/assess_record}) do
+        checklist.complete!("hand_over", hand_over)
+      end
     end
 
-    it "is refused when the row is for another ticket" do
+    it "is refused when the record is for another ticket" do
       other = JSON.parse(File.read(fixture))
       other["ticket"]["key"] = "DS-0009"
-      store.record(project: "acme", assessment: Assess::Assessment.new(other))
+      id = store.record(project: "acme", assessment: Assess::Assessment.new(other))
 
-      refusal(/row 1 is for DS-0009, not DS-0000/) { checklist.complete!("hand_over", hand_over) }
+      refusal(%r{record #{id} is for DS-0009, not DS-0000}) { checklist.complete!("hand_over", hand_over.merge("record" => id)) }
     end
 
-    it "completes the checklist when the row is for this ticket" do
-      store.record(project: "acme", assessment: Assess::Assessment.load(fixture))
-      checklist.complete!("hand_over", hand_over)
+    it "completes the checklist when the record is for this ticket" do
+      id = store.record(project: "acme", assessment: Assess::Assessment.load(fixture))
+      checklist.complete!("hand_over", hand_over.merge("record" => id))
 
       assert(checklist.complete?, "the checklist is not complete after hand_over")
     end
@@ -171,7 +173,7 @@ describe(Assess::AssessChecklist) do
 
   describe "bin/assess_step" do
     def run_step(*args)
-      env = { "ASSESS_STORE" => File.join(dir, "scratch.db") }
+      env = { "ASSESS_STORE" => File.join(dir, "store") }
       Open3.capture3(env, "ruby", File.join(toolkit, "bin", "assess_step"), "--dir", dir, *args)
     end
 
