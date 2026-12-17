@@ -55,7 +55,7 @@ and fails unless the PDF has exactly three sheets.
 ## What it needs
 
 - Ruby 3.1 or newer.
-- Google Chrome, to print the PDF. Set `ASSESS_CHROME` if Chrome is not in the usual place on a Mac.
+- Google Chrome, to print the PDF. Set `ASSESS_CHROME` if Chrome is not in the usual place on a Mac. Assess checks the PDF that Chrome writes, not Chrome's exit code: Chrome 159 can exit with an error after it has written the whole file.
 
 ## Where the record is kept
 
@@ -91,6 +91,10 @@ stories/<id>.assessment/assessment.pdf   the three sheets
 Commit that folder with the card, so the team and reviewers see what was decided. Hand-over refuses a
 record with no decision, so a proof always carries one. Assessing the card again replaces the proof; the
 home folder keeps every earlier record.
+
+If your project keeps its cards outside the repo, in a notes vault for example, give `card=` that path
+(`~/...` works). The proof goes next to the card there. `assess_gate` looks only in the repo's
+`stories/` folder today, so leave it off for such a project.
 
 ## Today, and what changes
 
