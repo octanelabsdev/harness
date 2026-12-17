@@ -18,6 +18,7 @@ Bigger than one story? Split it into stories, one per piece you could ship on it
 |---|---|---|
 | "What should I work on next?" | `product-manager` | You sit down and don't know where to start |
 | "Write this up as a story" | `story-writer` | Before building anything that isn't a small fix |
+| `/assess <card>` | `assess` | A card is ready, and you want it broken down technically before anyone plans it ([guide](assess.md)) |
 | "Blind-review this" | `blind-review` | A story is built and the tests are green |
 | "Check the books on …" | `bookshelf` | A design or idiom call you'd like grounded in a source |
 | `/harness:status`, `/harness:doctor` | commands | Something feels off: a gate didn't fire, a plugin didn't load |

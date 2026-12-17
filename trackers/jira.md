@@ -1,7 +1,7 @@
 <!-- harness tracker: jira -->
 # Tracker: Jira
 
-story-writer and product-manager read this file for how to run the pipeline on this project's tracker.
+story-writer, product-manager and assess read this file for how to run the pipeline on this project's tracker.
 Edit it to fit the project; `/harness:init` won't overwrite it.
 
 - **Project key:** _set it, e.g. ABC_
@@ -25,6 +25,7 @@ move only through workflow transitions, so you never set a status directly.
 - **needs-human:** label `needs-human`. The card's open questions go in a comment.
 
 ## Operations
+- **Read:** get the issue with its description, comments, attachments and issue links.
 - **Create:** create an issue in the project, of the card issue type, with the card's `.md` as its
   description.
 - **Block:** create an issue link of the edge type from the blocking issue to the waiting one.
@@ -37,3 +38,5 @@ move only through workflow transitions, so you never set a status directly.
   3. Pipe the list to `ruby ${CLAUDE_PLUGIN_ROOT}/tools/frontier.rb --json -`.
 - **Label:** add or remove a label on the issue.
 - **Close:** run the closing transition once the card's work has merged.
+- **Attach:** add the file to the issue as an attachment. If the connector has no tool for that, say so
+  and stop. Attach posts outside this machine: ask the owner each time, and name the card.

@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# bin/assess_record - record one assessment in the home folder.
+#
+# Validates assessment.json, then writes <home>/<KEY>/records/<time>/record.json and prints the record id.
+# Recording the same ticket again adds a folder and keeps the old ones. Step 6 of /assess needs the id.
+#
+# Usage:
+#   bin/assess_record PATH/assessment.json --decision "The owner's decision, quoted"
+#   bin/assess_record PATH/assessment.json --project NAME    in place of the project in settings.yml
+#
+# ASSESS_STORE names another folder to record in. The default is the home folder.
+
+abort("assess needs Ruby 3.1 or newer. This is Ruby #{RUBY_VERSION}.") if Gem::Version.new(RUBY_VERSION) < Gem::Version.new("3.1")
+
+require "optparse"
+
+require_relative "../lib/assessment_store"
+
+options = { project: nil, decision: nil }
+parser = OptionParser.new do |opts|
+  opts.banner = "Usage: bin/assess_record PATH/assessment.json [--decision TEXT] [--project NAME]"
+  opts.on("--project NAME", "The project the ticket belongs to") { |value| options[:project] = value }
+  opts.on("--decision TEXT", "The owner's decision, quoted") { |value| options[:decision] = value }
+  opts.on("-h", "--help") do
+    puts File.read(__FILE__).lines[3..12].map { |line| line.sub(/\A# ?/, "") }.join
+    exit(0)
+  end
+end
+parser.parse!
+
+path = ARGV.first
+unless path
+  warn(parser.banner)
+  exit(2)
+end
+
+begin
+  abort("assess_record: no file at #{path}") unless File.file?(path)
+
+  project = options[:project] || Assess::Home.project
+
+  assessment = Assess::Assessment.load(path).validate!
+  id = Assess::AssessmentStore.new.record(project: project, assessment: assessment, decision: options[:decision])
+  puts "recorded #{id}  #{assessment["ticket"]["key"]}  #{assessment["top_line"]}"
+rescue Assess::Assessment::Invalid, Assess::AssessmentStore::Error => e
+  abort("assess_record: #{e.message}")
+end

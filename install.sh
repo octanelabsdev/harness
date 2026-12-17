@@ -14,7 +14,7 @@
 #
 # Flags:
 #   --stack NAME        one of: $(ls stacks | sed 's/.json//' | tr '\n' ' ') — or a path to a custom stack JSON
-#   --components LIST    comma list of: session_banner,skill_nudge,context_warning,verification_gate,pipeline_gate,review_gate  (default: the first five; review_gate is opt-in)
+#   --components LIST    comma list of: session_banner,skill_nudge,context_warning,verification_gate,pipeline_gate,review_gate,assess_gate  (default: the first five; review_gate and assess_gate are opt-in)
 #   --local             enablement/config in .claude/settings.local.json (just you) instead of committed settings.json
 #   --no-plugin         don't touch settings — only write .claude/harness.json
 #   --ref REF           pin the marketplace to this git tag/branch (default: v<plugin.json version>)
@@ -141,16 +141,17 @@ echo "  stack: $(printf '%s' "$STACK_JSON" | jq -r '.name')  impl=$(printf '%s' 
 declare -A ON
 # review_gate is opt-in (needs a configured reviewer + the blind-review skill) — off unless explicitly picked.
 if [ -n "$COMPONENTS" ]; then
-  for c in "${ALL_COMPONENTS[@]}" review_gate; do ON[$c]=false; done
+  for c in "${ALL_COMPONENTS[@]}" review_gate assess_gate; do ON[$c]=false; done
   IFS=',' read -r -a picked <<< "$COMPONENTS"; for c in "${picked[@]}"; do ON[$c]=true; done
 else
   for c in "${ALL_COMPONENTS[@]}"; do
     if yesno "Activate $c?" y; then ON[$c]=true; else ON[$c]=false; fi
   done
   if yesno "Activate review_gate? (needs a reviewer + the blind-review skill; advanced)" n; then ON[review_gate]=true; else ON[review_gate]=false; fi
+  if yesno "Activate assess_gate? (a card needs an /assess decision before it is built; needs pipeline_gate)" n; then ON[assess_gate]=true; else ON[assess_gate]=false; fi
 fi
-COMPS_JSON="$(jq -n --argjson sb "${ON[session_banner]}" --argjson sn "${ON[skill_nudge]}" --argjson cw "${ON[context_warning]}" --argjson vg "${ON[verification_gate]}" --argjson pg "${ON[pipeline_gate]}" --argjson rg "${ON[review_gate]}" \
-  '{session_banner:$sb, skill_nudge:$sn, context_warning:$cw, verification_gate:$vg, pipeline_gate:$pg, review_gate:$rg}')"
+COMPS_JSON="$(jq -n --argjson sb "${ON[session_banner]}" --argjson sn "${ON[skill_nudge]}" --argjson cw "${ON[context_warning]}" --argjson vg "${ON[verification_gate]}" --argjson pg "${ON[pipeline_gate]}" --argjson rg "${ON[review_gate]}" --argjson ag "${ON[assess_gate]}" \
+  '{session_banner:$sb, skill_nudge:$sn, context_warning:$cw, verification_gate:$vg, pipeline_gate:$pg, review_gate:$rg, assess_gate:$ag}')"
 
 # --- 3. write .claude/harness.json ---
 cdir="$TARGET/.claude"; mkdir -p "$cdir"

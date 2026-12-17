@@ -17,6 +17,7 @@ run "load smoke (static)"  bash tools/smoke_load.sh --static-only
 run "hook behavior"        bash tools/test_hooks.sh
 run "DoR lint behavior"    bash tools/test_dor_lint.sh
 run "frontier behavior"    bash tools/test_frontier.sh
+run "assess skill specs"   bash tools/test_assess.sh
 run "installer behavior"   bash tools/test_install.sh
 run "fleet re-pin behavior" bash tools/test_fleet_repin.sh
 run "update behavior"     bash tools/test_update.sh

@@ -1,7 +1,7 @@
 <!-- harness tracker: github -->
 # Tracker: GitHub Issues
 
-story-writer and product-manager read this file for how to run the pipeline on this project's tracker.
+story-writer, product-manager and assess read this file for how to run the pipeline on this project's tracker.
 Edit it to fit the project; `/harness:init` won't overwrite it.
 
 - **Repository:** _set owner/repo for this project_
@@ -15,6 +15,8 @@ GitHub's own issue dependencies ("blocked by").
 - **needs-human:** label `needs-human`. The card's open questions go in a comment.
 
 ## Operations
+- **Read:** `gh issue view <number> --repo <owner/repo> --json number,title,body,labels,comments,blockedBy,url`.
+  Files are links in the body and the comments.
 - **Create:** `gh issue create --repo <owner/repo> --title "<title>" --body-file stories/<id>.md`
 - **Block:** the dependency takes the blocking issue's numeric **id**, not its `#number`.
   ```
@@ -32,3 +34,6 @@ GitHub's own issue dependencies ("blocked by").
 - **Label:** `gh issue edit <number> --repo <owner/repo> --add-label <label>` (or `--remove-label`).
 - **Close:** `gh issue close <number> --repo <owner/repo>` once its work has merged. A PR body with
   `Closes #<number>` closes it on merge.
+- **Attach:** `gh issue comment --attach` takes images and video only, so a PDF cannot go on the issue.
+  Post a comment that links the shared page: `gh issue comment <number> --repo <owner/repo> --body "..."`.
+  Attach posts outside this machine: ask the owner each time, and name the card.

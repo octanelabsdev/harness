@@ -1,0 +1,32 @@
+# Settings for the /assess skill.
+#
+# Copy this file to ~/assessments/settings.yml and fill it in. Claude reads it before step 1.
+# ASSESS_HOME names another home folder than ~/assessments.
+
+# A short name for your project. Each recorded assessment carries it.
+project: "acme"
+
+# The tracker's field that holds story points, used to find tickets to compare an estimate with.
+# In Jira this is a custom field. Leave it empty if the tracker has none. How to reach the tracker
+# is the project's .claude/tracker.md, not this file.
+story_points_field: "customfield_10004"
+
+# The apps a ticket can touch, and where the architecture docs of each one are.
+apps:
+  main-app:
+    repo: "~/code/main-app"
+    docs: "~/code/main-app/docs/architecture"
+  reports:
+    repo: "~/code/reports"
+    docs: "~/code/reports/docs/architecture"
+
+# A file in the home folder. A change that touches an area on its list gets the "Core logic"
+# flag. Start from core-areas.example.md.
+core_areas: "core-areas.md"
+
+# A rule about a subject, not about a file. A change that fits it gets the "Core logic" flag in
+# any file. Leave it empty if you have no such rule.
+always_core: "Anything about accounting entries, payments or bank transfers."
+
+# Where data counts come from. Each count on the page names the date of this data.
+local_data: "The local development database of main-app. Find the date of its newest record before you count."

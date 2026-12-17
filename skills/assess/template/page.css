@@ -1,0 +1,159 @@
+/* The assessment page: three sheets, US letter, one stylesheet.
+   The sizes here are the smallest the page uses. Content that does not fit is shortened in the
+   data file. Do not lower a font size to make a page fit. */
+
+@page { size: letter portrait; margin: 0.45in }
+* { box-sizing: border-box }
+body {
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; color: #1f2933; margin: 0;
+  font-size: 9px; line-height: 1.38;
+  -webkit-print-color-adjust: exact; print-color-adjust: exact;
+}
+
+/* Sheets */
+.sheet { page-break-after: always }
+.sheet:last-child { page-break-after: auto }
+.sheet-1 { font-size: 9px }
+.sheet-2 { font-size: 8.6px }
+.sheet-3 { font-size: 9.8px }
+
+/* Title, section headings */
+.title { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1f2933; padding-bottom: 5px; margin-bottom: 9px }
+h1 { font-size: 17px; margin: 0 }
+.meta { font-size: 9px; color: #52606d; text-align: right; max-width: 330px }
+h2 { font-size: 12.5px; margin: 6px 0 3px; display: flex; align-items: center; gap: 7px }
+h2.first { margin-top: 0 }
+h2 i { font-style: normal; background: #334e68; color: #fff; border-radius: 50%; width: 19px; height: 19px; display: inline-flex; align-items: center; justify-content: center; font-size: 10.5px }
+h2 small { font-weight: 400; color: #7b8794; font-size: 9.5px }
+.sheet-2 h2 { margin: 5px 0 3px; font-size: 11.5px }
+.sheet-2 h2.first { margin-top: 0 }
+.sheet-3 h2 { margin: 6px 0 5px; font-size: 13px }
+.foot { color: #7b8794; font-size: 9px; margin-top: 6px }
+
+/* Shared pieces */
+.box { border: 1px solid #d9e2ec; background: #f5f7fa; border-radius: 7px; padding: 4px 10px }
+.box.white { background: #fff }
+.box.gap { margin-top: 5px }
+.sheet-3 .box { padding: 8px 12px }
+.cols { display: grid; grid-template-columns: 1.25fr 1fr; gap: 10px; align-items: start }
+.cols.tables { grid-template-columns: 1.15fr 1fr }
+.cols.closing { grid-template-columns: 1.2fr 1fr; gap: 8px }
+.cols.last { grid-template-columns: 1fr 1.4fr }
+.cols.one { grid-template-columns: 1fr }
+.label { font-weight: 700; font-size: 9px; text-transform: uppercase; color: #52606d; letter-spacing: .04em }
+.pill { font-size: 8.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; border-radius: 9px; padding: 1px 7px; margin-right: 6px; vertical-align: 1px; white-space: nowrap }
+.pill.right { float: right; margin-right: 0 }
+.tag-read, .reach-narrow { background: #d3f0dc; color: #1c6b3c }
+.tag-inferred { background: #fde8c4; color: #8a5a00 }
+.tag-from_owner { background: #dbe7f5; color: #243b53 }
+.slot-blocks, .grade-high, .flag-yes, .reach-wide { background: #c92a2a; color: #fff }
+.grade-medium, .work-yes, .reach-medium { background: #e0a100; color: #fff }
+.slot-decide, .slot-can_wait, .grade-low, .flag-no, .work-no { background: #e4e7eb; color: #52606d }
+
+/* Sheet 1: the top line and the summary line */
+.stand { border: 2px solid; border-radius: 7px; padding: 5px 10px; font-size: 11.5px; font-weight: 700 }
+.stand span { font-weight: 400; font-size: 10.5px; display: block }
+.stand.ready { background: #e6f4ea; border-color: #2f9e5b }
+.stand.not_ready { background: #fef3c7; border-color: #d97706 }
+.summary { display: flex; gap: 6px; margin: 5px 0 0 }
+.summary div { flex: 1; border: 1px solid #d9e2ec; border-radius: 6px; padding: 3px 8px; background: #fff; font-size: 9.4px }
+.summary b { display: block; font-size: 8.2px; text-transform: uppercase; letter-spacing: .05em; color: #7b8794 }
+
+/* 1. The request in plain words */
+.kind { font-size: 9px; margin-bottom: 4px; display: flex; gap: 6px; align-items: center }
+.kind span { border: 1px solid #d9e2ec; border-radius: 10px; padding: 1px 8px; color: #9aa5b1; background: #fff }
+.kind span.on { border: 1.5px solid #334e68; background: #334e68; color: #fff; font-weight: 700 }
+.plain { font-size: 11px }
+
+/* 2. The five checks */
+.check { display: grid; grid-template-columns: 16px 1fr 1.5fr; gap: 8px; align-items: start; padding: 2px 0; border-bottom: 1px solid #e4e7eb }
+.check:last-child { border-bottom: 0 }
+.check b { font-size: 11px }
+.dot { width: 14px; height: 14px; border-radius: 50%; margin-top: 1px }
+.dot.green { background: #2f9e5b }
+.dot.yellow { background: #e0a100 }
+.dot.red { background: #c92a2a }
+
+/* 3. The picture: panels of fields, or flows of steps */
+.panels { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px }
+.panel { border: 1px solid #9fb3c8; border-radius: 6px; background: #fff; padding: 5px 8px; font-size: 9px }
+.panel h4 { margin: 0 0 3px; font-size: 10px }
+.panel .caption { margin-top: 3px; color: #52606d }
+.item { border: 1px solid #d9e2ec; border-radius: 4px; padding: 1px 6px; margin: 2px 0; background: #f5f7fa }
+.item.removed { border: 1.5px dashed #c92a2a; background: #fff5f5; color: #8a1c1c; text-decoration: line-through }
+.item.kept, .item.new { border: 1.5px solid #2f9e5b; background: #e6f4ea; font-weight: 700 }
+/* Each flow is a column, read from top to bottom. Two flows sit side by side, so "today" and
+   "asked" can be compared step by step. A row of four steps was too narrow to read. */
+.box.flows { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px }
+.flow { display: flex; flex-direction: column; align-items: stretch; gap: 2px; margin: 0 }
+.flow .name { font-weight: 700; font-size: 8.5px; text-transform: uppercase; color: #52606d; margin-bottom: 1px }
+.flow .step { background: #fff; border: 1px solid #9fb3c8; border-radius: 6px; padding: 3px 7px; text-align: left }
+.flow .step.new { background: #e6f4ea; border-color: #2f9e5b }
+.flow .step.bad { background: #fff5f5; border: 2px dashed #c92a2a; color: #c92a2a; font-weight: 600 }
+.flow .arrow { color: #7b8794; font-size: 8px; text-align: center; line-height: 1 }
+.flow .time { font-weight: 700; text-align: left; margin-top: 2px }
+
+/* 4. Questions for you */
+.question { border: 1px solid #d9e2ec; border-radius: 7px; padding: 4px 10px; margin-bottom: 4px; background: #fff }
+.question.blocks { border: 2px solid #c92a2a }
+.question .ask { font-weight: 700; font-size: 11.5px }
+.answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 4px }
+.answers div { background: #f5f7fa; border-radius: 5px; padding: 4px 7px; font-size: 10px }
+
+/* 5. What I found */
+.finding { display: grid; grid-template-columns: 78px 1fr; gap: 8px; padding: 1px 0; border-bottom: 1px solid #e4e7eb }
+.finding:last-child { border-bottom: 0 }
+.where { color: #7b8794; font-size: 8px }
+
+/* 6. The options */
+.options { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px }
+.option { border: 1px solid #d9e2ec; border-radius: 7px; padding: 3px 8px; background: #fff }
+.option h3 { margin: 0 0 3px; font-size: 10.5px }
+.option p { margin: 2px 0 0 }
+
+/* 7. Supporting work, flags and blast radius */
+.row { display: grid; grid-template-columns: 118px 34px 1fr; gap: 7px; padding: .5px 0; border-bottom: 1px solid #e4e7eb; align-items: start }
+.row:last-child { border-bottom: 0 }
+.reach-note { color: #7b8794; font-size: 8.6px }
+.reach { display: grid; grid-template-columns: 1fr 1fr 1.2fr 1fr; gap: 5px; margin: 3px 0 }
+.ring { border-radius: 9px; padding: 2px 7px; font-size: 8.8px }
+.ring-1 { border: 1.5px solid #c92a2a; background: #f8c9c9; font-weight: 700 }
+.ring-2 { border: 1.5px solid #d97706; background: #fde8c4 }
+.ring-3 { border: 1.5px solid #e0a100; background: #fff8e1 }
+.ring-4 { border: 1.5px dashed #bcccdc; color: #7b8794 }
+.reach-facts { font-size: 9px; margin-top: 4px }
+
+/* 8. Edge cases */
+.grades { font-size: 9px; color: #52606d; margin: 0 0 3px }
+.edge { display: grid; grid-template-columns: 64px 1.5fr 1.5fr 1.2fr; gap: 10px; padding: 1px 0; border-bottom: 1px solid #e4e7eb; align-items: start }
+.edge:last-child { border-bottom: 0 }
+.edge.head { font-size: 8.5px; text-transform: uppercase; letter-spacing: .05em; color: #7b8794; font-weight: 700; padding: 0 0 3px }
+
+/* 9. Effort and estimate */
+.effort { display: grid; grid-template-columns: 100px 58px 1fr; gap: 8px; padding: .5px 0; border-bottom: 1px solid #e4e7eb }
+.effort:last-child { border-bottom: 0 }
+/* An epic: one row for each piece of work, with its points first. */
+.piece { display: grid; grid-template-columns: 18px 128px 1fr; gap: 8px; padding: .5px 0; border-bottom: 1px solid #e4e7eb }
+.piece:last-child { border-bottom: 0 }
+.piece i { color: #627d98; font-style: normal; display: block }
+.effort .size { font-weight: 700 }
+.estimate { border: 2px solid #334e68; border-radius: 7px; background: #eef2f7; padding: 5px 10px }
+.estimate .points { font-size: 30px; font-weight: 700; line-height: 1; color: #334e68; float: left; margin: 0 10px 2px 0 }
+.view { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: #334e68 }
+.compare { clear: both; margin-top: 4px }
+.compare div { display: grid; grid-template-columns: 22px 62px 1fr; gap: 6px; font-size: 9.3px; padding: 1px 0 }
+.changes-if { margin-top: 4px }
+
+/* 10. My recommendation */
+.recommendation { border: 2px solid #334e68; border-radius: 7px; padding: 8px 10px; background: #eef2f7 }
+
+/* Sheet 3: blind spots */
+.intro { margin-bottom: 6px }
+.spot { border: 1px solid #d9e2ec; border-radius: 8px; background: #fff; margin-bottom: 8px; overflow: hidden }
+.spot-head { background: #334e68; color: #fff; font-weight: 700; font-size: 11.5px; padding: 5px 10px }
+.spot-head b { display: inline-block; background: #fff; color: #334e68; border-radius: 50%; width: 17px; height: 17px; text-align: center; line-height: 17px; margin-right: 8px; font-size: 10.5px }
+.spot-body { display: grid; grid-template-columns: .8fr 1.6fr 1.3fr 1.2fr }
+.spot-body > div { padding: 6px 9px; border-right: 1px solid #e4e7eb }
+.spot-body > div:last-child { border-right: 0; background: #fef3c7 }
+.spot-body .label { display: block; margin-bottom: 2px }
+.draft { border-left: 3px solid #9fb3c8; padding: 2px 0 2px 9px; margin: 5px 0; font-style: italic }

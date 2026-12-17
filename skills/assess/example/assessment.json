@@ -1,0 +1,265 @@
+{
+  "ticket": {
+    "key": "DS-0000",
+    "title": "Add a \"Skip payment\" button",
+    "filed_by": "Servicing",
+    "filed_on": "December 1",
+    "status": "Needs groomed",
+    "assessed_on": "December 13, 2026",
+    "read": "the lending app, 3 linked tickets, 2 screenshots, a local copy of the data. No pull request exists."
+  },
+  "data_as_of": "December 2, 2026",
+  "top_line": "not_ready",
+  "summary": {
+    "headline": "Two questions block.",
+    "detail": "The request is clear. The ticket asks for two things that cannot both be true, and a smaller change can solve it."
+  },
+  "kind": "adds",
+  "plain_words": {
+    "text": "Servicing wants to let a merchant skip one daily payment without a developer. Today they file a ticket, and a developer changes the payment by hand.",
+    "confirmed_on": "December 13"
+  },
+  "checks": [
+    { "check": "understand", "color": "green", "answer": "Yes. One merchant, one payment, skipped once." },
+    { "check": "fit", "color": "red", "answer": "No. The end date must not move, and no payment may be larger than normal. A skip breaks one of them." },
+    { "check": "solution", "color": "yellow", "answer": "Maybe not. The loan page already has \"Pause payments\". It covers most of the need." },
+    { "check": "architecture", "color": "red", "answer": "A lot. The nightly batch builds future payments again, so a skipped payment comes back the next morning." },
+    { "check": "pieces", "color": "yellow", "answer": "Two. The skip is one piece. Who may skip is another." }
+  ],
+  "picture": {
+    "note": "Today, and what the ticket asks for.",
+    "flows": [
+      {
+        "label": "Today",
+        "steps": [
+          { "text": "The merchant calls" },
+          { "text": "Servicing files a ticket" },
+          { "text": "A developer changes the payment by hand" }
+        ],
+        "time": "1 to 2 days"
+      },
+      {
+        "label": "Asked",
+        "steps": [
+          { "text": "The merchant calls" },
+          { "text": "Servicing clicks \"Skip payment\"", "mark": "new" },
+          { "text": "The nightly batch puts the payment back", "mark": "bad" }
+        ],
+        "time": "Same day"
+      }
+    ]
+  },
+  "questions_for_owner": [
+    {
+      "slot": "can_wait",
+      "question": "Is 14 times in 90 days the true count?",
+      "why": "I counted 14 payments changed by hand. Some changes are not recorded. A low count makes \"build nothing\" stronger."
+    },
+    {
+      "slot": "blocks",
+      "question": "After a skip, does the loan end one day later, or is the next payment double?",
+      "why": "I ask because the ticket rules out both.",
+      "answers": [
+        { "label": "One day later", "text": "the contract end date changes, and the investor reports change with it." },
+        { "label": "Double payment", "text": "no date moves, but the merchant pays twice on one day." }
+      ]
+    },
+    {
+      "slot": "decide",
+      "question": "Will you accept a change to the nightly batch for this?",
+      "why": "I ask because the batch runs on every loan, every night.",
+      "differs_by": "risk",
+      "answers": [
+        { "label": "Yes", "text": "option C. Every loan's payments need a test." },
+        { "label": "No", "text": "the skip must use something the batch already respects. That is option B." }
+      ]
+    }
+  ],
+  "findings": [
+    {
+      "tag": "from_owner",
+      "text": "The request is about one payment at a time. Managers and agents both take these calls."
+    },
+    {
+      "tag": "read",
+      "text": "The loan page has a \"Pause payments\" action. It stops all payments until someone clicks \"Resume\".",
+      "where": "the Servicing loan page, Payments tab. Code: app/core/loans/pause_payments.rb"
+    },
+    {
+      "tag": "read",
+      "text": "The nightly batch deletes each loan's future payments and builds them again.",
+      "where": "the daily batch. Code: app/core/batch/rebuild_payments.rb line 41"
+    },
+    {
+      "tag": "read",
+      "text": "Developers changed 14 payments by hand in the last 90 days.",
+      "where": "a count of payment changes with a developer as the user, on the local copy.",
+      "count": true,
+      "data_as_of": "December 2, 2026"
+    },
+    {
+      "tag": "read",
+      "text": "9 of 11 pauses this year ran longer than a week.",
+      "where": "a count of pauses and their resume dates, on the local copy.",
+      "count": true,
+      "data_as_of": "December 2, 2026"
+    },
+    {
+      "tag": "read",
+      "text": "No other code reads the \"paused\" mark on a loan.",
+      "where": "a search of app/ and lib/ for paused_at finds the pause action and the batch only."
+    },
+    {
+      "tag": "inferred",
+      "text": "Servicing does not use \"Pause\" because it has no end date, and someone must remember to resume.",
+      "where": "most pauses ran longer than a week. Nobody told me this."
+    },
+    {
+      "tag": "inferred",
+      "text": "Only managers can pause today, so only managers would skip.",
+      "where": "\"Pause\" is limited to the manager role. The ticket does not say."
+    }
+  ],
+  "options": [
+    {
+      "letter": "A",
+      "name": "Build nothing",
+      "what": "Servicing uses \"Pause\" and \"Resume\" for a skip.",
+      "cost": "No code. One page of instructions.",
+      "give_up": "Someone must still remember to resume."
+    },
+    {
+      "letter": "B",
+      "name": "Build less",
+      "what": "Add an end date to \"Pause\". It resumes by itself.",
+      "cost": "Small. One screen. The batch does not change.",
+      "give_up": "There is no button named \"Skip\"."
+    },
+    {
+      "letter": "C",
+      "name": "Build what the ticket asks",
+      "what": "A new \"Skip payment\" button, and a change to the batch.",
+      "cost": "Large. It changes every loan's payments.",
+      "give_up": "A simple system. There are then two ways to stop a payment."
+    }
+  ],
+  "supporting_work": [
+    { "row": "outside_service", "answer": "no", "text": "None." },
+    { "row": "endpoint", "answer": "yes", "text": "The pause form accepts one more value, the end date." },
+    { "row": "database_change", "answer": "yes", "text": "One new column for the end date of a pause." },
+    { "row": "old_records", "answer": "no", "text": "Pauses that exist keep no end date, as today." },
+    { "row": "another_app", "answer": "no", "text": "The reporting app does not read pauses." },
+    { "row": "batch_or_job", "answer": "yes", "text": "The nightly batch resumes a pause on its end date." },
+    { "row": "permissions", "answer": "no", "text": "The manager role pauses, as today." },
+    { "row": "settings_or_keys", "answer": "no", "text": "None." }
+  ],
+  "flags": [
+    { "row": "money", "answer": "yes", "text": "A pause decides which payments are sent to the bank. Each code change stops for your approval." },
+    { "row": "login", "answer": "no", "text": "Not touched." },
+    { "row": "database_structure", "answer": "yes", "text": "One new column." },
+    { "row": "deletes_data", "answer": "no", "text": "Nothing is removed from the data." },
+    { "row": "core_logic", "answer": "yes", "text": "The nightly batch is a core area. The change is one step in it." }
+  ],
+  "blast_radius": {
+    "grade": "medium",
+    "changed": "1 screen, 1 action, 1 batch step, 1 column",
+    "code": "the loan page and the nightly batch",
+    "people": "Servicing managers and the merchants they pause",
+    "other_apps": "not reached",
+    "saved_data": "one new date on each pause. Old pauses do not change.",
+    "undo": "put the code back. The column can stay unused."
+  },
+  "edge_cases": [
+    {
+      "grade": "low",
+      "case": "A manager sets an end date in the past.",
+      "happens": "The pause ends the same night.",
+      "suggest": "Refuse a date before tomorrow."
+    },
+    {
+      "grade": "high",
+      "case": "The batch fails on the night a pause ends.",
+      "happens": "The loan stays paused, and no payment is sent. Nobody sees it.",
+      "suggest": "The batch step reports each pause it could not end."
+    },
+    {
+      "grade": "medium",
+      "case": "A pause ends on a bank holiday.",
+      "happens": "The first payment goes out on the next bank day.",
+      "suggest": "Show that date on the screen when the manager picks the end date."
+    },
+    {
+      "grade": "high",
+      "case": "A loan is paid off while it is paused.",
+      "happens": "The batch resumes a loan that owes nothing, and builds payments for it.",
+      "suggest": "The batch step skips a loan with no balance. Add one test for it."
+    }
+  ],
+  "effort": {
+    "option": "B",
+    "rows": [
+      { "row": "decide_first", "size": "Small", "text": "Two answers from you, and one from Servicing." },
+      { "row": "code", "size": "Small", "text": "Claude writes it. One screen field, one column, one batch step." },
+      { "row": "tests", "size": "Medium", "text": "The batch step needs four tests. The pause action has two today." },
+      { "row": "approvals", "size": "Medium", "text": "Money and a core area. About five stops for you." },
+      { "row": "screen_check", "size": "Small", "text": "A person pauses a loan with an end date and reads the payments the next morning." },
+      { "row": "unknowns", "size": "Medium", "text": "One: how Servicing wants a pause on a bank holiday to end." }
+    ]
+  },
+  "estimate": {
+    "points": 5,
+    "argument": "With AI help the code is quick. The batch step needs careful tests, and your approvals take time.",
+    "comparisons": [
+      { "points": 3, "ticket": "DS-0001", "text": "Added one date field to the loan page." },
+      { "points": 5, "ticket": "DS-0002", "text": "Added one step to the nightly batch." },
+      { "points": 8, "ticket": "DS-0003", "text": "Changed how the batch builds payments." }
+    ],
+    "changes_if": { "points": 13, "when": "you choose option C." }
+  },
+  "recommendation": {
+    "option": "Option B",
+    "why": "The real problem is that nobody remembers to resume. An end date fixes that, and the way the batch builds payments does not change.",
+    "against": "Servicing asked for one click, and B is a click and a date."
+  },
+  "not_checked": [
+    "I did not read the staff app.",
+    "I did not ask Accounting how a pause shows in their reports.",
+    "I did not run \"Pause\" on a renewal."
+  ],
+  "blind_spots": [
+    {
+      "title": "The ticket asks for two things that cannot both be true.",
+      "grade": "medium",
+      "pm_sees": "Two reasonable rules: the end date does not move, and no payment is larger than normal.",
+      "truth": "A skipped payment must go somewhere. It is added to the end of the loan, or it is added to another payment. There is no third way.",
+      "if_ignored": "The developer picks one. Servicing learns which one when a merchant complains.",
+      "tell_or_ask": "\"After a skip, should the loan end one day later, or should the merchant pay double the next day?\""
+    },
+    {
+      "title": "The nightly batch puts a skipped payment back.",
+      "grade": "high",
+      "pm_sees": "A payment on the screen that someone can remove.",
+      "truth": "Each night the batch deletes every future payment of every loan and builds them again from the contract. A payment that someone removed by hand comes back the next morning.",
+      "if_ignored": "The button works on the day of the demo. The next morning the payment is back, and the bank takes it from the merchant.",
+      "tell_or_ask": "\"A skip button alone does not work. The batch must know about the skip, and that is the large part of the work.\""
+    },
+    {
+      "title": "The loan page already has a way to stop payments.",
+      "grade": "low",
+      "pm_sees": "No button named \"Skip\".",
+      "truth": "\"Pause payments\" stops all payments until someone clicks \"Resume\". It is on the Payments tab, for managers only.",
+      "if_ignored": "We build a second way to stop a payment, and the two can disagree.",
+      "tell_or_ask": "\"Would Pause with an end date solve this for you?\""
+    }
+  ],
+  "does_not_change": [
+    "The way the batch builds payments stays the same.",
+    "Loans that are not paused stay the same.",
+    "The investor reports stay the same."
+  ],
+  "questions_for_others": [
+    { "to": "Servicing", "text": "When a merchant skips a payment, should the loan end one day later, or should they pay double the next day?" },
+    { "to": "Servicing", "text": "Would \"Pause\" with an end date solve this for you?" },
+    { "to": "Accounting", "text": "Does a paused loan show on any of your reports?" }
+  ]
+}

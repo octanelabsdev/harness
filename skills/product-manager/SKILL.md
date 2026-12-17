@@ -50,6 +50,10 @@ next, compute the frontier and offer it.
    ```
    The pipeline gate re-runs `dor_lint` on that file, so a NOT-READY story can't authorize a build — the
    verdict is computed, not a stamp you write. Overwrite it when you promote the next item.
+
+   When `components.assess_gate` is on in `.claude/harness.json`, the card also needs
+   `stories/<id>.assessment/record.json` with the user's quoted decision. If it's missing, don't dispatch:
+   send the card to the `assess` skill, which writes that proof at hand-over once the user decides.
 4. **Dispatch by pointer.** One card goes to one fresh build session (or BYO agent from
    `.claude/agents/`). The hand-off holds only pointers:
    - the card's path;
@@ -71,8 +75,8 @@ prioritization, not exemptions.
 
 ## Your tracker: `.claude/tracker.md`
 `/harness:init --tracker fizzy|github|jira|local` records the project's tracker in `.claude/harness.json`
-and writes `.claude/tracker.md`. That file defines the five operations: create, block, frontier, label
-and close. It also maps the roles ready, blocked and needs-human, and holds the project's details (board,
+and writes `.claude/tracker.md`. That file defines the operations: read, create, block, frontier, label,
+close and attach (attach posts outside the machine, so ask the user each time). It also maps the roles ready, blocked and needs-human, and holds the project's details (board,
 repo, Jira key). Read it before acting on the tracker and follow it. If it's missing, tell the user to run
 `/harness:init --tracker <name>`, and don't guess the tracker. A Jira connector is the user's to set up.
 If the doc names an operation the connector lacks, say which one and stop. Never reach around a connector
