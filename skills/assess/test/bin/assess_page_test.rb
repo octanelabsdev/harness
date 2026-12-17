@@ -124,6 +124,47 @@ describe("bin/assess_page") do
     end
   end
 
+  # A stand-in for Chrome: it writes the given text to the --print-to-pdf path, then exits.
+  describe "what Chrome leaves behind" do
+    def fake_chrome(writes:, exit_code:)
+      path = File.join(dir, "fake-chrome")
+      File.write(path, <<~SH)
+        #!/bin/sh
+        for a in "$@"; do case "$a" in --print-to-pdf=*) out="${a#--print-to-pdf=}";; esac; done
+        #{writes ? "printf '#{writes}' > \"$out\"" : ":"}
+        echo "Teardown watchdog expired; recording dump and terminating" >&2
+        exit #{exit_code}
+      SH
+      File.chmod(0o755, path)
+      path
+    end
+
+    it "prints the page when Chrome writes the PDF and then exits 2, as Chrome 159 does" do
+      write(data)
+      chrome = fake_chrome(writes: '%%PDF-1.4\n/Type /Page\n/Type /Page\n/Type /Page\n', exit_code: 2)
+      out, err, status = run_page("ASSESS_CHROME" => chrome)
+
+      assert_equal(0, status.exitstatus, err)
+      assert_match(/\A3 sheets  .*DS-0000-assessment\.pdf\n\z/, out)
+    end
+
+    it "fails and shows Chrome's last words when Chrome writes no PDF" do
+      write(data)
+      _out, err, status = run_page("ASSESS_CHROME" => fake_chrome(writes: nil, exit_code: 2))
+
+      assert_equal(1, status.exitstatus)
+      assert_match(/Chrome did not write .*DS-0000-assessment\.pdf \(exit 2\): Teardown watchdog expired/, err)
+    end
+
+    it "fails when Chrome exits 0 but the file is not a PDF" do
+      write(data)
+      _out, err, status = run_page("ASSESS_CHROME" => fake_chrome(writes: "oops", exit_code: 0))
+
+      assert_equal(1, status.exitstatus)
+      assert_match(/Chrome did not write .*DS-0000-assessment\.pdf \(exit 0\)/, err)
+    end
+  end
+
   describe "printing with headless Chrome" do
     before do
       chrome = Assess::AssessmentPage.chrome

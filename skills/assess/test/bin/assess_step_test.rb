@@ -212,6 +212,22 @@ describe(Assess::AssessChecklist) do
       assert_equal("\"Second.\"", JSON.parse(File.read(File.join(stories, "S-1.assessment", "record.json")))["decision"])
     end
 
+    it "finds a card given as ~/..., as cards kept in a notes vault are" do
+      home = File.join(dir, "home")
+      vault_card = File.join(home, "notes", "stories", "S-2.yaml")
+      FileUtils.mkdir_p(File.dirname(vault_card))
+      File.write(vault_card, "id: S-2\n")
+      saved = ENV["HOME"]
+      ENV["HOME"] = home
+      begin
+        checklist.complete!("hand_over", hand_over.merge("record" => record, "card" => "~/notes/stories/S-2.yaml"))
+      ensure
+        ENV["HOME"] = saved
+      end
+
+      assert(File.file?(File.join(home, "notes", "stories", "S-2.assessment", "record.json")), "no proof next to the vault card")
+    end
+
     it "is refused when the card path names no file" do
       refusal(/no card at .*S-9.yaml/) do
         checklist.complete!("hand_over", hand_over.merge("record" => record, "card" => File.join(stories, "S-9.yaml")))

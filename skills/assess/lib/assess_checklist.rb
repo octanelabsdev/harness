@@ -165,6 +165,7 @@ module Assess
     # the repo. Each file is written under a temporary name and renamed, and a new assessment replaces
     # the old proof; the history stays in the home folder.
     def copy_proof(card, row)
+      card = File.expand_path(card)
       raise Error, "no card at #{card}. Give the path of its YAML in stories/, or \"none\"." unless File.file?(card)
 
       card_id = (YAML.safe_load_file(card) || {})["id"].to_s

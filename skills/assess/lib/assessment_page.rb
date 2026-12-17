@@ -79,9 +79,11 @@ module Assess
       File.delete(pdf_path) if File.exist?(pdf_path)
       _out, err, status = Open3.capture3(chrome, "--headless", "--disable-gpu", "--no-pdf-header-footer",
                                          "--print-to-pdf=#{pdf_path}", "file://#{html_path}")
-      return if status.success? && File.exist?(pdf_path)
+      # Chrome 159 can exit 2 after it has written the whole file ("Teardown watchdog expired"),
+      # so the new file, not the exit code, says whether it printed. print! counts its sheets next.
+      return if File.exist?(pdf_path) && File.binread(pdf_path, 5) == "%PDF-"
 
-      raise Error, "Chrome did not write #{pdf_path}: #{err.lines.last.to_s.strip}"
+      raise Error, "Chrome did not write #{pdf_path} (exit #{status.exitstatus}): #{err.lines.last.to_s.strip}"
     end
 
     # --- What the template reads -----------------------------------------------------------
