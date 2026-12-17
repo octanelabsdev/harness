@@ -319,9 +319,12 @@ session gets pointers only: the card's path, the decisions it rests on, and the 
 work merges, product-manager closes the card and recomputes the frontier.
 
 **Tracker:** `/harness:init --tracker fizzy|github|jira|local` (Fizzy is the default) writes
-`.claude/tracker.md`. The doc says how both skills create, link, find, label and close cards on that
-tracker; see [configuration.md](configuration.md#field-semantics). Fizzy's delete operations stay
-withheld by design. `local` runs the pipeline on the `stories/` files with no tracker at all.
+`.claude/tracker.md`. The doc says how story-writer, product-manager and assess read, create, link, find,
+label, close and attach to cards on that tracker. Attach posts outside the machine, so it asks you each
+time. A `.claude/tracker.md` written by an earlier release keeps its old operations: copy the Read and
+Attach lines from `trackers/<name>.md` in the plugin. See
+[configuration.md](configuration.md#field-semantics). Fizzy's delete operations stay withheld by design.
+`local` runs the pipeline on the `stories/` files with no tracker at all.
 
 ### `assess`
 Breaks one ready card down technically before anyone plans it: reads the card, the linked tickets and
