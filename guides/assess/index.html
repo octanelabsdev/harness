@@ -1140,7 +1140,7 @@ and fails unless the PDF has exactly three sheets.</p>
 <h2 id="what-it-needs">What it needs<a class="headerlink" href="#what-it-needs" title="Permanent link">&para;</a></h2>
 <ul>
 <li>Ruby 3.1 or newer.</li>
-<li>Google Chrome, to print the PDF. Set <code>ASSESS_CHROME</code> if Chrome is not in the usual place on a Mac.</li>
+<li>Google Chrome, to print the PDF. Set <code>ASSESS_CHROME</code> if Chrome is not in the usual place on a Mac. Assess checks the PDF that Chrome writes, not Chrome's exit code: Chrome 159 can exit with an error after it has written the whole file.</li>
 </ul>
 <h2 id="where-the-record-is-kept">Where the record is kept<a class="headerlink" href="#where-the-record-is-kept" title="Permanent link">&para;</a></h2>
 <p>Each finished assessment is a folder of its own, in the home folder:</p>
@@ -1164,6 +1164,9 @@ card:</p>
 <p>Commit that folder with the card, so the team and reviewers see what was decided. Hand-over refuses a
 record with no decision, so a proof always carries one. Assessing the card again replaces the proof; the
 home folder keeps every earlier record.</p>
+<p>If your project keeps its cards outside the repo, in a notes vault for example, give <code>card=</code> that path
+(<code>~/...</code> works). The proof goes next to the card there. <code>assess_gate</code> looks only in the repo's
+<code>stories/</code> folder today, so leave it off for such a project.</p>
 <h2 id="today-and-what-changes">Today, and what changes<a class="headerlink" href="#today-and-what-changes" title="Permanent link">&para;</a></h2>
 <p><code>assess</code> reads the card through the <strong>Read</strong> operation in your project's <code>.claude/tracker.md</code>, so it
 works with Fizzy, GitHub, Jira or the local <code>stories/</code> files. It never calls a tracker's API with your
