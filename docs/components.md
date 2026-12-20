@@ -134,12 +134,22 @@ validate after the commit. An artifact without a full-sha `base` is checked the 
 only while the reviewed changes are uncommitted. This replaces the old `.claude/.last-review` check, which
 compared a model-written marker to HEAD and couldn't tell a real review from a claimed one.
 
+**Review rounds are capped at two.** The review recorder logs each round in `.claude/.review/rounds.jsonl`,
+and the gate counts only rounds its stamps back. Once two reviews of the same work (same `base`) are
+recorded and the latest still asks for changes, or the code changed after it, the Stop gate stops sending
+the agent back. It ends the turn with a **REVIEW NEEDS A HUMAN** message naming the open findings. The
+commit gate still refuses the commit, so in auto mode the loop ends without the code shipping. A person
+then fixes and re-reviews, or accepts the risk with `.claude/.verification-warn`. The `blind-review` skill
+also tells the agent to fix only critical findings and list improvement findings in the PR body as found
+but not fixed.
+
 ### Review recorder (`review_record`) — SubagentStop hook
 Active when `components.review_gate` is on. When a subagent finishes and its final message is a review
 (a JSON object with `verdict` and `findings`), it stamps the review with the current `diff_sha` and `base`
 and writes `.claude/.review/current.json`, or `spec.json` when the review has `criteria`. It also writes
 the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
-reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
+reviewer continued with SendMessage fires it again, so each round replaces the last; every round is
+also logged in `.claude/.review/rounds.jsonl` for the round cap. It never blocks.
 Any other subagent's message is ignored.
 
 ### Commit gate (`commit_gate`) — PreToolUse/PostToolUse hook

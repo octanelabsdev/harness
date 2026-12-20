@@ -11,11 +11,14 @@
 #   review_verify.sh --emit-base         print the full sha of HEAD. The review stamps it as base.
 #   review_verify.sh --extract           read a reviewer's report on stdin, print the review it carries
 #                                        (exit 1 if it carries none). Used by hooks/review_record.sh.
+#   review_verify.sh --rounds [kind]     print how many review rounds the hook recorded for the work the
+#                                        current artifact covers (kind: current, the default, or spec).
 #   review_verify.sh [artifact-path]     verify the artifact (default .claude/.review/current.json):
 #     exit 0 = valid artifact AND verdict:pass                              -> allow the stop
 #     exit 1 = valid artifact AND verdict:changes-requested (critical)      -> block, surface findings
-#     exit 2 = missing / malformed / not the reviewer's own report / stale /
+#     exit 2 = missing / malformed / not the reviewer's own report /
 #              a finding cites a non-diff line                              -> block
+#     exit 3 = a real review, but of an older diff (edited after review)    -> block, re-review
 #
 # Committing reviewed work: with a base stamped, the gate re-renders the current tree against base, so
 # the reviewed changes can be committed (in any number of commits) and the artifact stays fresh. Any
@@ -73,6 +76,20 @@ case "${1:-}" in
   --emit-sha)  BASE="$(git rev-parse --verify HEAD)" || exit 2; diff_sha; exit 0 ;;
   --emit-base) git rev-parse --verify HEAD; exit $? ;;
   --extract)   out="$(jq -Rs -cS "$REVIEW_JQ extract | canon")" && [ -n "$out" ] || exit 1; printf '%s\n' "$out"; exit 0 ;;
+  --rounds)
+    # A round counts once per reviewer report, and only if the hook's stamp beside that reviewer's
+    # transcript backs it, so lines copied or typed into rounds.jsonl add nothing. The work is
+    # identified by the base its latest review was stamped on.
+    art=".claude/.review/${2:-current}.json"; ledger=".claude/.review/rounds.jsonl"; n=0
+    if [ -f "$art" ] && [ -f "$ledger" ]; then
+      b="$(jq -r '.base // "" | strings' "$art" 2>/dev/null)"
+      while IFS=$'\t' read -r t r; do
+        st="${t%.jsonl}.harness-stamps"
+        [[ "$t" == */subagents/agent-*.jsonl ]] && [ -f "$st" ] || continue
+        jq -se --arg r "$r" --arg b "$b" 'any(.[]; .review == $r and .base == $b)' "$st" >/dev/null 2>&1 && n=$((n + 1))
+      done < <(jq -r --arg k "${2:-current}" --arg b "$b" 'select(.kind == $k and .base == $b) | [.transcript, .review] | @tsv' "$ledger" 2>/dev/null | sort -u)
+    fi
+    echo "$n"; exit 0 ;;
 esac
 
 ART="${1:-.claude/.review/current.json}"
@@ -119,7 +136,7 @@ fi
 
 if [ "$(diff_sha)" != "$(jq -r '.diff_sha' "$ART")" ]; then
   echo "review: artifact is stale — it reviewed a different diff than the current tree (edit-after-review). Re-run the review." >&2
-  exit 2
+  exit 3
 fi
 
 # Set of file:new-line inside a changed hunk (added + context lines are citable; removed lines aren't).

@@ -47,9 +47,24 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
 3. **Don't write the artifact.** The hook records it when the reviewer finishes. Never create, edit, or
    re-stamp `.claude/.review/*.json` yourself, by any tool or script: the gate refuses it.
 4. **Verify locally.** `bash ${CLAUDE_PLUGIN_ROOT}/tools/review_verify.sh` — exit 0 = pass, 1 =
-   changes-requested, 2 = missing, stale, or not the reviewer's own report. Stale means you edited after
-   the review: re-review. Exit 1 means address the critical findings and re-review. Don't paper over the
-   gate with `.claude/.verification-warn` unless a human decides to accept the risk.
+   changes-requested, 2 = missing or not the reviewer's own report, 3 = stale (you edited after the
+   review). Don't paper over the gate with `.claude/.verification-warn` unless a human decides to accept
+   the risk.
+
+## Rounds: fix criticals, defer the rest, stop at two
+A review loop that fixes everything it's told can run for thousands of lines. The rules:
+- **Fix critical findings only.** Leave `improvement` findings alone in this change. List each one in the
+  PR body under "Found but not fixed" (file, line, summary), and file it in the project's tracker if it
+  has one. A later change picks it up.
+- **Round 2 is a fresh reviewer**, not the round-1 reviewer continued. Give it the current diff, blind as
+  before, and the `file:line`s you changed since round 1 so it looks there first. Don't pass the round-1
+  findings; they're framing.
+- **Two rounds per piece of work.** After the second recorded review of the same work, the gate stops
+  asking for more if the review still requests changes, or if you edited after it. It ends the turn with
+  a "needs a human" message instead. Don't start a third round on your own; report the open findings to
+  the user and stop. The commit gate keeps refusing the commit until a person decides, in auto mode too.
+- **Large diffs make long loops.** If the diff is big enough that one review can't hold it, suggest
+  splitting the change before you ask for a review.
 
 ## The spec pass (when a story is active)
 When `.claude/current-story.yaml` exists, the gate also wants a **second, separate** blind review. It
