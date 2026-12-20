@@ -25,7 +25,7 @@ module Assess
     RECORDS = "records"
     FILE = "record.json"
     PATH_VARIABLE = "ASSESS_STORE"
-    NAME = /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+    NAME = Assessment::KEY
 
     # ASSESS_STORE names another folder. The tests set it, so that they never touch the real home.
     def self.path(env = ENV)

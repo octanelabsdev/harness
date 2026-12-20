@@ -1,7 +1,8 @@
 # Settings for the /assess skill.
 #
-# Copy this file to ~/assessments/settings.yml and fill it in. Claude reads it before step 1.
-# ASSESS_HOME names another home folder than ~/assessments.
+# Copy this file to <home>/settings.yml and fill it in. Claude reads it before step 1.
+# Each project has its own home. Run bin/assess_step --home from the project to print it: by default
+# ~/assessments/<project>/, or assess.home in .claude/harness.json, or the folder ASSESS_HOME names.
 
 # A short name for your project. Each recorded assessment carries it.
 project: "acme"

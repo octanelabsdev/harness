@@ -32,7 +32,7 @@ module Assess
 
     STEPS = [
       Step.new(key: "first_look", title: "First look", fields: {
-        "ticket" => "The ticket key.",
+        "ticket" => "The ticket key alone, the same as ticket.key in assessment.json, such as ABC-1234. No title.",
         "linked_tickets" => "The linked tickets and the tickets on the same subject that you read, or \"none\".",
         "pull_requests" => "The pull request numbers found, or \"none\".",
         "attachments" => "The attachment files downloaded and the folder they are in, or \"none\".",
@@ -122,6 +122,13 @@ module Assess
       evidence.transform_values { |text| text.to_s.strip }
     end
 
+    def check_first_look(evidence)
+      key = evidence["ticket"]
+      raise Error, "ticket #{key.inspect} is not a ticket key. Give the key alone, no title. #{Assessment::KEY_HINT}" unless key.match?(Assessment::KEY)
+
+      evidence
+    end
+
     def check_check_with_owner(evidence)
       questions = evidence["questions"]
       count = questions.casecmp?("none") ? 0 : questions.lines.count { |line| !line.strip.empty? }
@@ -135,6 +142,9 @@ module Assess
       raise Error, "no assessment.json in #{@dir}" unless File.file?(json)
 
       assessment = Assessment.load(json).validate!
+      key = done.dig("first_look", "evidence", "ticket")
+      raise Error, "assessment.json is for #{assessment["ticket"]["key"]}, but first_look is for #{key}." unless assessment["ticket"]["key"] == key
+
       pdf = File.join(@dir, "#{assessment["ticket"]["key"]}-assessment.pdf")
       raise Error, "no #{File.basename(pdf)} in #{@dir}. Run bin/assess_page." unless File.file?(pdf)
       raise Error, "#{File.basename(pdf)} is older than assessment.json. Run bin/assess_page again." if File.mtime(pdf) < File.mtime(json)

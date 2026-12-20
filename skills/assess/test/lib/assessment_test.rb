@@ -21,6 +21,13 @@ describe(Assess::Assessment) do
       assert_equal([], problems(data))
     end
 
+    it "refuses a ticket key with a space or a #, and shows the key form" do
+      data["ticket"]["key"] = "Fizzy #1805"
+
+      assert_equal(["ticket: key \"Fizzy #1805\" must be letters, digits, dots, dashes or underscores. " \
+                    "Write a tracker's number as PREFIX-<number>: \"Fizzy #1805\" is FIZZY-1805."], problems(data))
+    end
+
     it "names the section that is missing" do
       data.delete("blind_spots")
 

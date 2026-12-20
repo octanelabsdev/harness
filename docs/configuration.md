@@ -100,7 +100,8 @@ inert.
   **off** when unconfigured. `assess_gate` works through the pipeline gate: with both on, a card that
   passes the DoR lint also needs `stories/<id>.assessment/record.json` with your quoted decision, which
   the `assess` skill writes at hand-over ([guide](guides/assess.md)). It follows the pipeline gate's warn
-  and block modes. When on, the pipeline gate runs in **warn** mode, and the verification gate
+  and block modes. An optional top-level `"assess": {"home": "<folder>"}` sets the project's assessment
+  home for the whole team (default `~/assessments/<project>/`; `ASSESS_HOME` overrides it). When on, the pipeline gate runs in **warn** mode, and the verification gate
   **blocks** on a `test_command` failure (opt down with `.claude/.verification-warn`). `review_gate`
   (also part of the verification-gate Stop hook, opt-in) additionally requires a **verified blind-review
   artifact** for the current diff — produced by the `blind-review` skill, checked by

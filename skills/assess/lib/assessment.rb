@@ -16,6 +16,10 @@ module Assess
   class Assessment
     class Invalid < StandardError; end
 
+    # A ticket key names the ticket's folder and its PDF, so it holds no space and no "#" (Chrome would
+    # read the rest of the file's URL as an anchor).
+    KEY = /\A[A-Za-z0-9][A-Za-z0-9._-]*\z/
+    KEY_HINT = "Write a tracker's number as PREFIX-<number>: \"Fizzy #1805\" is FIZZY-1805."
     TOP_LINES = %w[ready not_ready cannot_assess].freeze
     KINDS = %w[adds changes removes fixes].freeze
     COLORS = %w[green yellow red].freeze
@@ -209,6 +213,10 @@ module Assess
 
     def check_ticket
       check_fields("ticket", @data["ticket"], %w[key title assessed_on read])
+      key = @data["ticket"].is_a?(Hash) && @data["ticket"]["key"]
+      return unless key.is_a?(String) && !key.strip.empty? && !key.match?(KEY)
+
+      @problems << "ticket: key #{key.inspect} must be letters, digits, dots, dashes or underscores. #{KEY_HINT}"
     end
 
     # The fixed tables: every row, in the page's order, each with its text.

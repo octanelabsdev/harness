@@ -9,6 +9,7 @@
 # that bin/assess_record wrote and copies it, with the PDF, next to the card.
 #
 # Usage:
+#   bin/assess_step --home                                 this project's home folder, and whether settings.yml is there
 #   bin/assess_step --dir DIR                              show the six steps
 #   bin/assess_step --dir DIR --next                       the next step and the fields it needs
 #   bin/assess_step --dir DIR first_look ticket="ABC-1" linked_tickets="none" ...
@@ -23,17 +24,28 @@ require "optparse"
 
 require_relative "../lib/assess_checklist"
 
-options = { dir: nil, next_only: false }
+options = { dir: nil, next_only: false, home: false }
 parser = OptionParser.new do |opts|
   opts.banner = "Usage: bin/assess_step --dir DIR [<step> field=\"text\" ...]"
   opts.on("--dir DIR", "The ticket's assessment folder") { |value| options[:dir] = value }
+  opts.on("--home", "Print this project's home folder") { options[:home] = true }
   opts.on("--next", "Print the next outstanding step and what it needs") { options[:next_only] = true }
   opts.on("-h", "--help") do
-    puts File.read(__FILE__).lines[3..16].map { |line| line.sub(/\A# ?/, "") }.join
+    puts File.read(__FILE__).lines[3..17].map { |line| line.sub(/\A# ?/, "") }.join
     exit(0)
   end
 end
 parser.parse!
+
+if options[:home]
+  home = Assess::Home.dir
+  settings = File.join(home, Assess::Home::SETTINGS)
+  puts "home      #{home}"
+  puts "settings  #{File.file?(settings) ? settings : "missing. Copy settings.example.yml from the skill folder to #{settings}."}"
+  stray = Assess::Home.stray_settings
+  warn("note: #{stray}") if stray
+  exit(File.file?(settings) ? 0 : 1)
+end
 
 unless options[:dir]
   warn(parser.banner)

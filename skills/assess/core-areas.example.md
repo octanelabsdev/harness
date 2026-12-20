@@ -1,6 +1,6 @@
 # Core areas
 
-Copy this file to `~/assessments/core-areas.md` and replace the rows with your own.
+Copy this file to `<home>/core-areas.md` (`bin/assess_step --home` prints the home) and replace the rows with your own.
 
 The assess step reads this list. A change that touches a listed area gets a "Core logic: Yes"
 flag on the assessment page. The step still measures every other file it touches (size, callers),
