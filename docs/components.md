@@ -109,11 +109,13 @@ too long, timeout, bad settings), the gate blocks as **UNVERIFIED** or **SETUP E
 pass. To run the suite by hand under the same lock: `tools/run_tests.sh -- bin/ci`.
 
 **Review layer (`components.review_gate`, opt-in, default off).** When on, the same Stop hook also
-requires a **verified blind-review artifact** for the current diff: the `blind-review` skill writes
-`.claude/.review/current.json`, and `tools/review_verify.sh` refuses it unless its `diff_sha` matches
-the current tree and every finding cites a `file:line` actually in the diff (so a hand-written green
-result can't satisfy it). `verdict: changes-requested` or a missing/stale artifact **blocks**;
-`.claude/.verification-warn` downgrades it.
+requires a **verified blind-review artifact** for the current diff. The harness writes it, not the
+implementer: the review recorder (below) saves the reviewer's own report to `.claude/.review/current.json`.
+`tools/review_verify.sh` refuses the artifact unless its review is word for word in that reviewer's
+transcript with the recorder's stamp, its `diff_sha` matches the current tree, and every finding cites a
+`file:line` actually in the diff. So a file the implementer writes, rewords, or re-stamps can't satisfy
+it. `verdict: changes-requested` or a missing/stale artifact **blocks**; `.claude/.verification-warn`
+downgrades it.
 
 **Spec review.** When `.claude/current-story.yaml` exists, the review layer also wants a second,
 separate report, `.claude/.review/spec.json`. A fresh blind reviewer sees only the diff and the card's
@@ -131,6 +133,14 @@ or not, makes it stale. Findings are checked against the same base-relative diff
 validate after the commit. An artifact without a full-sha `base` is checked the old way: it is fresh
 only while the reviewed changes are uncommitted. This replaces the old `.claude/.last-review` check, which
 compared a model-written marker to HEAD and couldn't tell a real review from a claimed one.
+
+### Review recorder (`review_record`) — SubagentStop hook
+Active when `components.review_gate` is on. When a subagent finishes and its final message is a review
+(a JSON object with `verdict` and `findings`), it stamps the review with the current `diff_sha` and `base`
+and writes `.claude/.review/current.json`, or `spec.json` when the review has `criteria`. It also writes
+the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
+reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
+Any other subagent's message is ignored.
 
 ### Commit gate (`commit_gate`) — PreToolUse/PostToolUse hook
 `git commit`, `git push` and `gh pr create` need a green `test_command` run on the exact tree being
@@ -348,13 +358,13 @@ matching page outside the contents plus the next two.
 Agents can invoke this skill too (see [agents.md](agents.md) → the bookshelf directive).
 
 ### `blind-review`
-Produces an independent, **blind** review of the current diff and writes the findings artifact the
-verification gate's review layer checks (`.claude/.review/current.json`). Blind = the reviewer sees the
+Produces an independent, **blind** review of the current diff. The review recorder saves the reviewer's
+report as the artifact the verification gate's review layer checks (`.claude/.review/current.json`). Blind = the reviewer sees the
 diff, the rules, and ground-truth, but **not** the card/conversation/intent that produced the code —
 the framing that would prime it to rationalize the mistake. It delegates to your project's reviewer
-(BYO; Rails → `dhh-code-reviewer`), then records structured findings that `tools/review_verify.sh`
-re-checks against the diff. Load it when `review_gate` is on, or any time you want a verified review.
-With a current story it also runs the spec pass described above, writing `.claude/.review/spec.json`.
+(BYO; Rails → `dhh-code-reviewer`), which ends with its findings as JSON. `tools/review_verify.sh`
+re-checks them against the diff. Load it when `review_gate` is on, or any time you want a verified review.
+With a current story it also runs the spec pass described above, recorded as `.claude/.review/spec.json`.
 
 ### `operator-tests`
 Tests that prove the operator finished the task the code exists for: name the task in plain English,
