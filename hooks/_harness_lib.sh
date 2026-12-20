@@ -97,6 +97,19 @@ path_under() {  # path_under <rel-path> <key>
   return 1
 }
 
+# Size of the work in flight, measured like the review measures it: the tree against HEAD, new files
+# included, .claude left out. Binary files count as files but add no lines.
+harness_diff_size() { # harness_diff_size <repo> -> "<files> <lines>"
+  local files lines f n
+  read -r files lines < <(git -C "$1" diff --numstat HEAD -- . ':(exclude).claude' 2>/dev/null \
+    | awk '{ f++; if ($1 != "-") l += $1 + $2 } END { print f + 0, l + 0 }')
+  while IFS= read -r -d '' f; do
+    files=$((files + 1))
+    n="$(wc -l < "$1/$f" 2>/dev/null || echo 0)"; lines=$((lines + n))
+  done < <(git -C "$1" ls-files -z --others --exclude-standard -- . ':(exclude).claude' 2>/dev/null)
+  printf '%s %s\n' "$files" "$lines"
+}
+
 # Green test runs, recorded per working-tree hash so a gate can tell a tested tree from an untested
 # one. The record lives in the git common dir, shared by every worktree and never committed.
 harness_pass_file() { # harness_pass_file <repo>

@@ -78,7 +78,10 @@ When a turn ends with implementation code changed (per `impl_dirs`), it **runs t
 `test_command`** and **blocks** (`exit 2`) if it fails — a red test is a fact, not a judgment, so it
 is safe to block on. It also **advises** (never blocks) when a UI/impl change (per `ui_dirs`) shipped
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
-`stop_hook_active` so it can never loop. Inert unless `components.verification_gate` is `true`. A git
+`stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
+10 files or 400 lines against the last commit, new files included; set `stack.split_threshold`), it
+shows the user a **LARGE CHANGE** note suggesting smaller PRs before the review. The note never blocks
+and shows once per base commit. Inert unless `components.verification_gate` is `true`. A git
 repo with no `harness.json` runs it **warn-only** from the detected stack preset (see
 [configuration.md](configuration.md#no-config-the-implicit-profile)).
 

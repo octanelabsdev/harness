@@ -4,7 +4,7 @@
 # When a turn ends with implementation code changed (per the stack profile's impl_dirs), it RUNS the
 # project's canonical test_command and BLOCKS if it fails — a red test is a fact, not a judgment, so
 # it is safe to block on. It also reminds (advisory) when a UI/impl change shipped without an
-# operator-journey test. Inert unless components.verification_gate is true in .claude/harness.json; a
+# operator-journey test, and tells the user once per base when the change is big enough to split. Inert unless components.verification_gate is true in .claude/harness.json; a
 # git repo with no harness.json runs it warn-only from the detected stack preset.
 #
 # Enforcement posture: a test_command failure BLOCKS by default (locked decision — Layer-0 checks are
@@ -54,6 +54,20 @@ done <<< "$changed"
 op_note=""
 if [ -n "$ui" ] && [ -n "$op_test" ] && [ -z "$op_changed" ]; then
   op_note="Operator-task test: implementation UI changed but no $op_test/ change. Add a test that walks the operator's journey (act -> assert the observable outcome), not just an internal-state check."
+fi
+
+# Advisory (never blocks): past the split threshold a change is hard to review well. It goes to the user
+# as a systemMessage, once per base commit, since stderr from a Stop hook that exits 0 reaches no one.
+split_note=""
+split_files="$(hcfg '.stack.split_threshold.files' '10')"; split_lines="$(hcfg '.stack.split_threshold.lines' '400')"
+case "$split_files$split_lines" in *[!0-9]*) split_files=10; split_lines=400 ;; esac
+read -r size_files size_lines < <(harness_diff_size "$repo")
+split_base="$(git rev-parse --verify -q HEAD || echo none)"
+split_marker=.claude/.review/split-advised
+if { [ "$size_files" -gt "$split_files" ] || [ "$size_lines" -gt "$split_lines" ]; } \
+   && [ "$(cat "$split_marker" 2>/dev/null || true)" != "$split_base" ]; then
+  split_files_word=files; [ "$size_files" = 1 ] && split_files_word=file
+  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (the split threshold is more than $split_files files or $split_lines lines). A change this size is hard to review well. Consider splitting it into smaller PRs before the review. To change the threshold, set stack.split_threshold.files and .lines in .claude/harness.json."
 fi
 
 # Layer 0 — run the canonical test_command and BLOCK on failure (deterministic, unfakeable).
@@ -159,11 +173,17 @@ if [ "$review_gate" = "true" ]; then
   fi
 fi
 
+user_msg=""
 if [ -n "$needs_human" ]; then
-  jq -nc --arg m "REVIEW NEEDS A HUMAN — the review loop stopped at its cap of $REVIEW_MAX_ROUNDS rounds.
+  user_msg="REVIEW NEEDS A HUMAN — the review loop stopped at its cap of $REVIEW_MAX_ROUNDS rounds.
 $needs_human
-Commits stay blocked until you decide: fix the critical findings and run one more review, or accept the risk for this repo (touch .claude/.verification-warn)." '{systemMessage: $m}'
+Commits stay blocked until you decide: fix the critical findings and run one more review, or accept the risk for this repo (touch .claude/.verification-warn)."
 fi
+if [ -n "$split_note" ]; then
+  user_msg="${user_msg:+$user_msg$'\n\n'}$split_note"
+  mkdir -p .claude/.review && printf '%s\n' "$split_base" > "$split_marker" || true
+fi
+[ -n "$user_msg" ] && jq -nc --arg m "$user_msg" '{systemMessage: $m}'
 
 # test_command passed (or none configured) — surface the advisory heuristic, non-blocking.
 if [ -n "$op_note" ]; then

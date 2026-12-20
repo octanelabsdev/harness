@@ -819,6 +819,38 @@ stop_all "$R"
 [ "$rc1" = 2 ] && [ "$RC" = 0 ] && [[ "$MSG" == *"spec review"* ]] && ok "the spec pass has the same cap" || no "spec cap: rc1=$rc1 rc=$RC msg=$MSG"
 rm -rf "$R"
 
+# ---- large change: the gate suggests a split, once per base, and never blocks ----
+echo "verification_gate (large change):"
+many_files() { local i; for i in $(seq 1 "$2"); do printf 'x = %s\n' "$i" > "$1/lib/${3:-f}$i.rb"; done; } # many_files <repo> <n> [prefix]
+R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+many_files "$R" 11
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && ok "11 changed files -> the user is told to consider a split, and the turn still ends" || no "split advisory: rc=$RC msg=$MSG"
+stop_all "$R"
+[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "the advisory shows once per base, not at every turn end" || no "split repeat: rc=$RC msg=$MSG"
+git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 12 g
+stop_all "$R"
+[[ "$MSG" == *"LARGE CHANGE"* ]] && ok "after a commit, a new large change is flagged again" || no "split after commit: msg=$MSG"
+rm -rf "$R"
+
+R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+many_files "$R" 10
+stop_all "$R"
+[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "10 small files is under the threshold -> no advisory" || no "under threshold: rc=$RC msg=$MSG"
+rm -rf "$R"
+
+R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+seq 1 401 > "$R/lib/big.rb"
+stop_all "$R"
+[[ "$MSG" == *"1 file and 401 lines"* ]] && ok "one file of 401 lines passes the line threshold -> advisory" || no "line threshold: msg=$MSG"
+rm -rf "$R"
+
+R="$(mkrepo "$(jq -c '.stack.split_threshold = {files: 20, lines: 1000}' <<< "$(printf "$VBASE" "true")")")"
+git -C "$R" add -A; git -C "$R" commit -qm base; many_files "$R" 15
+stop_all "$R"
+[ -z "$MSG" ] && ok "stack.split_threshold raises the bar -> 15 files pass quietly" || no "threshold override: msg=$MSG"
+rm -rf "$R"
+
 # ---- skill_nudge (SessionStart) ----
 echo "skill_nudge:"
 NUDGE_OUT="$(CLAUDE_PROJECT_DIR="${TMPDIR:-/tmp}" bash "$HOOKS/skill_nudge.sh" </dev/null)"
