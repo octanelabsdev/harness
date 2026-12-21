@@ -24,7 +24,8 @@ committed changes; `HARNESS_NO_AUTOBOOTSTRAP=1` doesn't skip this step.
 
 ### SessionStart banner (`session_banner`)
 Prints an environment-verified status line at the start of every session — the active config home's
-global ruleset, the harness config + stack, and your BYO agent count. Its whole point is to report
+global ruleset (optional: "none" is not an error), the harness config + stack, each gate that is on
+and whether it **blocks** or only **warns**, and your BYO agent count. Its whole point is to report
 *reality* rather than what the model remembers. You see it as a system message at session start, and
 the model gets the same text as context. Shown unless `components.session_banner` is `false`.
 
@@ -55,8 +56,8 @@ cache-read tokens) and warns **once** at each step: **100K, 150K and 250K tokens
 fixed token counts rather than a share of the window, because cost tracks context size: on a 1M
 window a percentage step stays quiet until 750K, long after turns got expensive. You see a one-line
 `systemMessage` with the context size; the model gets `additionalContext` saying this is information, not an
-instruction to stop, and that it may suggest `/session-end`, `/clear`, `/session-start` at a natural
-break. A step re-arms if context drops back below it (after `/compact`); `/clear` starts a new
+instruction to stop, and that at a natural break it may offer to write down where the work stands so
+you can `/clear`. A step re-arms if context drops back below it (after `/compact`); `/clear` starts a new
 session, so it starts fresh. Shown unless `components.context_warning` is `false`.
 
 A story's `budget: S`, `M` or `L` in `.claude/current-story.yaml` makes the first, second or third step
@@ -390,8 +391,9 @@ being asked. Guardrails VERIFY item V14 checks that the report path is quoted be
 ### `rca`
 The post-feature RCA, for every feature — not only the broken ones: what went wrong before it shipped
 and what caught it, the error class, the guard that prevents it, and what was claimed without
-verification. The same class twice means the fix is structural. Saved where your global CLAUDE.md says
-notes live; out-of-scope findings stay filed per VERIFY V13.
+verification. The same class twice means the fix is structural. Saved where the project's or your
+notes live when they name a place, otherwise in the repo at `docs/rca/<date>-<slug>.md`, never in a temp
+folder; out-of-scope findings stay filed per VERIFY V13.
 
 ### `voice`
 Drafts messages the user sends under their own name from a voice profile (the `Voice profile: <path>`

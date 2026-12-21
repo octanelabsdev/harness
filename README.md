@@ -145,6 +145,7 @@ Open a session and the banner reports it:
 HARNESS CHECK (SessionStart hook — environment-verified, not model memory):
   global CLAUDE.md : present (72 lines)
   harness          : configured (stack: rails; active: session_banner, skill_nudge, context_warning, verification_gate, pipeline_gate)
+  gates            : verification blocks, commit blocks, pipeline warns
   agents (BYO)     : 21 agent(s)
 ```
 

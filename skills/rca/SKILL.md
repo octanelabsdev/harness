@@ -10,8 +10,10 @@ about what nearly went wrong and what caught it. Implementing and reviewing sub-
 A green suite and a passed review are not the end of the task.
 
 ## Where it goes
-The project's notes location, as your global CLAUDE.md names it (for example a vault folder
-`<project>/RCA/<date>-<slug>.md`). None named? Ask once where RCAs live; never leave the RCA only in chat.
+The project's notes location, if the project or the user's instructions name one (for example a vault
+folder `<project>/RCA/<date>-<slug>.md`). None named? Write it in the repo at `docs/rca/<date>-<slug>.md`
+and tell the user where it is. Never write it to a temp or scratch folder (it is deleted), and never
+leave the RCA only in chat.
 
 ## The four questions
 1. **What did I get wrong before it shipped, and what caught it?** Name the mechanism: a test, a review,

@@ -892,6 +892,18 @@ printf '{"components":{"session_banner":false}}' > "$R/.claude/harness.json"
 OUT="$(CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/session_start_banner.sh")"; RC=$?
 [ -z "$OUT" ] && [ "$RC" = 0 ] && ok "components.session_banner:false prints nothing" || no "banner shown while disabled (rc=$RC): $OUT"
 rm -rf "$R"
+banner() { CLAUDE_CONFIG_DIR="$NOCFG" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session_start_banner.sh" | jq -r .systemMessage; }
+NOCFG="$(mktemp -d "${TMPDIR:-/tmp}/harness-nocfg.XXXXXX")"
+R="$(mkrepo '{"components":{"verification_gate":true,"review_gate":true,"pipeline_gate":true},"stack":{"name":"rails"}}')"
+B="$(banner "$R")"
+[[ "$B" == *"global CLAUDE.md : none (optional"* ]] && [[ "$B" != *MISSING* ]] && ok "no global CLAUDE.md is reported as optional, not MISSING" || no "missing global file still alarms: $B"
+[[ "$B" == *"gates            : verification blocks, commit blocks, review blocks, pipeline warns"* ]] && ok "the banner says which gates block and which only warn" || no "gate modes wrong: $B"
+touch "$R/.claude/.verification-warn" "$R/.claude/.pipeline-block"
+B="$(banner "$R")"
+[[ "$B" == *"verification warns, commit warns, review warns, pipeline blocks"* ]] && ok "the warn and block marker files flip the modes the banner shows" || no "gate modes ignore marker files: $B"
+printf '{"components":{"verification_gate":false}}' > "$R/.claude/harness.json"
+[[ "$(banner "$R")" == *"gates            : none on"* ]] && ok "with no gate on, the banner says so" || no "no-gate banner wrong: $(banner "$R")"
+rm -rf "$R" "$NOCFG"
 
 # ---- harness_bootstrap (SessionStart) ----
 echo "harness_bootstrap:"
@@ -957,6 +969,7 @@ if jq -e '.systemMessage and .hookSpecificOutput.hookEventName == "UserPromptSub
 else no "104K warning is not a single valid JSON object: $OUT"; fi
 grep -q "crossed 100K" <<< "$OUT" && grep -q "Context is at 104K tokens" <<< "$OUT" && ok "warning names the size in tokens and the step crossed" || no "104K warning wording wrong: $OUT"
 grep -q "not an instruction to stop" <<< "$OUT" && ok "model context says it is not an instruction to stop" || no "model context still mandates stopping: $OUT"
+! grep -q "/session-" <<< "$OUT" && grep -q "/clear" <<< "$OUT" && ok "the warning names only built-in commands (/clear), none the plugin doesn't ship" || no "warning names a command the plugin doesn't ship: $OUT"
 [ -z "$(run_cw)" ] && ok "the 100K step warns only once" || no "100K step warned twice"
 
 usage 110000 999999
