@@ -15,7 +15,7 @@ One ticket goes in. One PDF of three sheets comes out. The owner reads sheet 1 a
 ## Where things are
 
 - **The skill folder** is the folder this file is in. It holds the scripts (`bin/`), the page template (`template/`) and a made-up example of the data file (`example/assessment.json`). Write nothing there.
-- **The home folder** belongs to the owner, one for each project. Run `<skill>/bin/assess_step --home` from the project to print it. It is, in order: the folder that the variable `ASSESS_HOME` names; `assess.home` in the project's `.claude/harness.json`; or `~/assessments/<project>/`, where `<project>` is the name of the repo's folder. It holds:
+- **The home folder** belongs to the owner, one for each project. Run `<skill>/bin/assess_step --home` from the project to print it. It is, in order: the folder that the variable `ASSESS_HOME` names, or `~/assessments/<project>/`, where `<project>` is the name of the repo's folder. It holds:
   - `settings.yml`: the apps, the docs folder of each app, the core areas file and the story point field.
   - one folder for each ticket, `<home>/<KEY>/`. Below, `<dir>` is that folder.
   - the record of each finished assessment, `<home>/<KEY>/records/<time>/record.json`. Recording a ticket again adds a folder and keeps the old ones.

@@ -42,8 +42,6 @@ if options[:home]
   settings = File.join(home, Assess::Home::SETTINGS)
   puts "home      #{home}"
   puts "settings  #{File.file?(settings) ? settings : "missing. Copy settings.example.yml from the skill folder to #{settings}."}"
-  stray = Assess::Home.stray_settings
-  warn("note: #{stray}") if stray
   exit(File.file?(settings) ? 0 : 1)
 end
 

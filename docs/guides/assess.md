@@ -76,14 +76,12 @@ Each project has its own home folder, so one project's settings never steer an a
 1. the folder `ASSESS_HOME` names. To keep your own assessments in a notes folder, set it in the
    project's `.claude/settings.local.json`, which git ignores:
    `{ "env": { "ASSESS_HOME": "~/path/to/your/notes/<project>/assessments" } }`;
-2. `assess.home` in the project's `.claude/harness.json`, for a home the whole team shares. A relative
-   path is read from the repo's root;
-3. `~/assessments/<project>/`, where `<project>` is the name of the repo's folder. A worktree uses the
+2. `~/assessments/<project>/`, where `<project>` is the name of the repo's folder. A worktree uses the
    main checkout's name.
 
 **Upgrading from an older release:** older releases kept one `~/assessments/settings.yml` for every
 project. It is no longer read. Move it, and `core-areas.md`, into `~/assessments/<project>/` for the
-project they describe. `--home` names the old file and its project until you do.
+project they describe.
 
 Ticket keys name folders and files, so a key holds only letters, digits, dots, dashes and underscores.
 Write a Fizzy number as `FIZZY-1805`, not "Fizzy #1805".
