@@ -11,8 +11,6 @@
 #   review_verify.sh --emit-base         print the full sha of HEAD. The review stamps it as base.
 #   review_verify.sh --extract           read a reviewer's report on stdin, print the review it carries
 #                                        (exit 1 if it carries none). Used by hooks/review_record.sh.
-#   review_verify.sh --rounds [kind]     print how many review rounds the hook recorded for the work the
-#                                        current artifact covers (kind: current, the default, or spec).
 #   review_verify.sh [artifact-path]     verify the artifact (default .claude/.review/current.json):
 #     exit 0 = valid artifact AND verdict:pass                              -> allow the stop
 #     exit 1 = valid artifact AND verdict:changes-requested (critical)      -> block, surface findings
@@ -69,14 +67,6 @@ case "${1:-}" in
   --emit-sha)  BASE="$(git rev-parse --verify HEAD)" || exit 2; diff_sha; exit 0 ;;
   --emit-base) git rev-parse --verify HEAD; exit $? ;;
   --extract)   out="$(jq -Rs -cS "$REVIEW_JQ extract | canon")" && [ -n "$out" ] || exit 1; printf '%s\n' "$out"; exit 0 ;;
-  --rounds)
-    # Distinct reviewer reports for the work the latest review covers (its base). A padded ledger only
-    # reaches the cap sooner, and the cap hands the call to the user with the commit still refused.
-    art=".claude/.review/${2:-current}.json"; ledger=".claude/.review/rounds.jsonl"
-    [ -f "$art" ] && [ -f "$ledger" ] || { echo 0; exit 0; }
-    jq -rs --arg k "${2:-current}" --arg b "$(jq -r '.base // "" | strings' "$art" 2>/dev/null)" \
-      'map(select(.kind == $k and .base == $b) | [.transcript, .review]) | unique | length' "$ledger" 2>/dev/null || echo 0
-    exit 0 ;;
 esac
 
 ART="${1:-.claude/.review/current.json}"
@@ -135,6 +125,8 @@ done < <(jq -r '.findings[]? | "\(.file):\(.line)"' "$ART")
 
 if [ "$verdict" = pass ]; then exit 0; else
   echo "review: verdict=changes-requested — $(jq -r '[.findings[]?|select(.severity=="critical")]|length' "$ART") critical finding(s):" >&2
-  jq -r '.findings[]? | select(.severity=="critical") | "  - \(.file):\(.line) \(.summary)"' "$ART" >&2
+  jq -r '.findings // [] | to_entries[] | .value as $f
+    | "  \(.key + 1). [\($f.severity)\(if $f.category then "/" + $f.category else "" end)] \($f.file):\($f.line) \($f.summary)"
+      + (if $f.suggested_fix then "\n     fix: \($f.suggested_fix)" else "" end)' "$ART" >&2
   exit 1
 fi

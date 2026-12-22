@@ -157,6 +157,11 @@ rm -rf "$R"
 
 # ---- verification_gate (Stop) ----
 echo "verification_gate:"
+stop_all() { # stop_all <repo> -> RC, OUT (stderr), MSG (the systemMessage shown to the user)
+  local o; o="$(mktemp "${TMPDIR:-/tmp}/harness-gateout.XXXXXX")"
+  OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1 >"$o")"; RC=$?
+  MSG="$(jq -r '.systemMessage // empty' "$o" 2>/dev/null)"; rm -f "$o"
+}
 run_stop() { # run_stop <repo> <stop_hook_active bool> -> sets RC (exit code), OUT (stderr)
   OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<EOF 2>&1 1>/dev/null
 {"stop_hook_active":$2}
@@ -539,10 +544,11 @@ run_stop "$R" false
 [ "$RC" = 2 ] && ok "review_gate on + missing artifact -> blocks" || no "review missing: expected 2, got $RC"
 rm -rf "$R"
 
-# review_gate on + changes-requested (critical) -> block
-setup_review_repo; write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/foo.rb\",\"line\":1,\"severity\":\"critical\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
-run_stop "$R" false
-[ "$RC" = 2 ] && ok "review_gate on + changes-requested -> blocks" || no "review changes: expected 2, got $RC"
+# review_gate on + changes-requested -> the turn ends and the engineer sees each finding with its fix
+setup_review_repo; write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/foo.rb\",\"line\":1,\"severity\":\"critical\",\"category\":\"security\",\"summary\":\"bug\",\"failure_scenario\":\"crash\",\"suggested_fix\":\"scope the find to the user\"}]}"
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"REVIEW ASKS FOR CHANGES"* ]] && [[ "$MSG" == *"1. [critical/security] lib/foo.rb:1 bug"* ]] && [[ "$MSG" == *"fix: scope the find to the user"* ]] \
+  && ok "a review asking for changes stops the agent and shows the engineer each finding with its suggested fix" || no "review handoff: rc=$RC msg=$MSG"
 rm -rf "$R"
 
 # anti-fake: finding cites a line not in the diff -> invalid -> block
@@ -551,8 +557,8 @@ run_stop "$R" false
 [ "$RC" = 2 ] && ok "review_gate on + finding cites non-diff line -> blocks (anti-fake)" || no "review antifake: expected 2, got $RC"
 rm -rf "$R"
 
-# review_gate on + changes-requested + .verification-warn -> downgrade (allow)
-setup_review_repo; write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/foo.rb\",\"line\":1,\"severity\":\"critical\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
+# review_gate on + missing review + .verification-warn -> downgrade (allow)
+setup_review_repo
 touch "$R/.claude/.verification-warn"
 run_stop "$R" false
 [ "$RC" = 0 ] && ok "review_gate + .verification-warn -> warn only (allow)" || no "review warn: expected 0, got $RC"
@@ -591,8 +597,8 @@ run_stop "$R" false
 rm -rf "$R"
 
 spec_ready; write_spec "$R" "$(spec_json changes-requested "$(crit 0 met),$(crit 1 unmet '')")"
-run_stop "$R" false
-[ "$RC" = 2 ] && grep -q "criterion 1" <<< "$OUT" && ok "an unmet criterion -> blocks, naming it" || no "spec unmet: expected 2, got $RC: $OUT"
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"criterion 1 unmet"* ]] && ok "an unmet criterion -> the engineer is shown it" || no "spec unmet: rc=$RC msg=$MSG"
 rm -rf "$R"
 
 spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met)")"
@@ -770,51 +776,21 @@ verify "$R"; rc=$?
 [ "$rc" = 2 ] && [[ "$VOUT" == *"not a subagent transcript"* ]] && ok "recorded_by pointing outside a subagent transcript is refused" || no "bad transcript path: rc=$rc $VOUT"
 rm -rf "$R"
 
-# ---- review rounds: the loop stops at its cap and hands the call to a person ----
-echo "review rounds:"
-stop_all() { # stop_all <repo> -> RC, OUT (stderr), MSG (the systemMessage shown to the user)
-  local o; o="$(mktemp "${TMPDIR:-/tmp}/harness-gateout.XXXXXX")"
-  OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1 >"$o")"; RC=$?
-  MSG="$(jq -r '.systemMessage // empty' "$o" 2>/dev/null)"; rm -f "$o"
-}
-rounds() { (cd "$1" && bash "$VER" --rounds "${2:-current}"); }
+# ---- after a review asks for changes: the engineer is in the loop ----
+echo "review handoff:"
 CR="{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
 
 setup_review_repo; rec "$R" "$CR"
 stop_all "$R"
-[ "$RC" = 2 ] && [ -z "$MSG" ] && [ "$(rounds "$R")" = 1 ] && ok "round 1 asks for changes -> blocks, the agent fixes and re-reviews" || no "round 1: rc=$RC rounds=$(rounds "$R") msg=$MSG"
-rec "$R" "$CR"
-stop_all "$R"
-[ "$RC" = 0 ] && [[ "$MSG" == *"REVIEW NEEDS A HUMAN"* ]] && [[ "$MSG" == *"bug"* ]] \
-  && ok "round 2 still asks for changes -> the gate stops looping and tells the user, naming the finding" || no "round 2 cap: rc=$RC msg=$MSG"
 OUT="$(TMPDIR="${TMPDIR:-/tmp}" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< "$(jq -nc --arg d "$R" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"git commit -am x"},cwd:$d}')")"
-[ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<< "$OUT" 2>/dev/null)" = deny ] && ok "at the cap the commit is still refused, so auto mode can't ship the open finding" || no "commit after cap not denied: $OUT"
-rm -rf "$R"
-
-setup_review_repo; rec "$R" "$CR"; rec "$R" '{"verdict":"pass","findings":[]}'; printf 'x = 3\n' > "$R/lib/foo.rb"
+[ "$RC" = 0 ] && [ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<< "$OUT" 2>/dev/null)" = deny ] \
+  && ok "while findings are open the commit is refused, so auto mode can't ship them" || no "commit with open findings: rc=$RC out=$OUT"
+printf 'x = 2\n' > "$R/lib/foo.rb"
 stop_all "$R"
-[ "$RC" = 0 ] && [[ "$MSG" == *"after 2 rounds"* ]] && ok "an edit after the 2nd round's pass -> no 3rd round forced; the user decides" || no "stale at cap: rc=$RC msg=$MSG"
-rm -rf "$R"
-
-setup_review_repo; rec "$R" "$CR"
-l="$(tail -1 "$R/.claude/.review/rounds.jsonl")"; printf '%s\n%s\n' "$l" "$l" >> "$R/.claude/.review/rounds.jsonl"
+[ "$RC" = 2 ] && [[ "$OUT" == *stale* ]] && [ -z "$MSG" ] && ok "after the engineer's chosen fix, the old review is stale and the agent must re-review" || no "fix then stale: rc=$RC msg=$MSG"
+rec "$R" '{"verdict":"pass","findings":[]}'
 stop_all "$R"
-[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "the same reviewer report logged twice counts as one round" || no "duplicate rounds: rounds=$(rounds "$R") rc=$RC"
-rm -rf "$R"
-
-setup_review_repo; rec "$R" "$CR"; rec "$R" "$CR"
-git -C "$R" add -A; git -C "$R" commit -qm reviewed; printf 'y = 1\n' > "$R/lib/bar.rb"; rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/bar.rb\",\"line\":1,\"severity\":\"critical\",\"category\":\"c\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
-stop_all "$R"
-[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "new work on a new base starts again at round 1" || no "new base: rounds=$(rounds "$R") rc=$RC"
-rm -rf "$R"
-
-setup_review_repo; spec_card; rec "$R" '{"verdict":"pass","findings":[]}'
-SPEC_CR="{\"verdict\":\"changes-requested\",\"findings\":[],\"criteria\":[$(crit 0 met),$(crit 1 unmet '')]}"
-rec "$R" "$SPEC_CR" general-purpose
-stop_all "$R"; rc1=$RC
-rec "$R" "$SPEC_CR" general-purpose
-stop_all "$R"
-[ "$rc1" = 2 ] && [ "$RC" = 0 ] && [[ "$MSG" == *"spec review"* ]] && ok "the spec pass has the same cap" || no "spec cap: rc1=$rc1 rc=$RC msg=$MSG"
+[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "a fresh passing review lets the turn end quietly" || no "re-review pass: rc=$RC msg=$MSG"
 rm -rf "$R"
 
 # ---- large change: the gate suggests a split, once per base, and never blocks ----

@@ -57,19 +57,20 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
    review). Don't paper over the gate with `.claude/.verification-warn` unless a human decides to accept
    the risk.
 
-## Rounds: fix criticals, defer the rest, stop at two
-A review loop that fixes everything it's told can run for thousands of lines. The rules:
-- **Fix critical findings only.** Security findings are always critical. A `complexity` finding whose
-  fix only removes code may be fixed now too. Leave other `improvement` findings alone in this change. List each one in the
-  PR body under "Found but not fixed" (file, line, summary), and file it in the project's tracker if it
-  has one. A later change picks it up.
-- **Round 2 is a fresh reviewer**, not the round-1 reviewer continued. Give it the current diff, blind as
-  before, and the `file:line`s you changed since round 1 so it looks there first. Don't pass the round-1
-  findings; they're framing.
-- **Two rounds per piece of work.** After the second recorded review of the same work, the gate stops
-  asking for more if the review still requests changes, or if you edited after it. It ends the turn with
-  a "needs a human" message instead. Don't start a third round on your own; report the open findings to
-  the user and stop. The commit gate keeps refusing the commit until a person decides, in auto mode too.
+## After a review asks for changes: the engineer decides
+A review loop that fixes everything it's told can run for thousands of lines. So you never fix straight
+from a review. When the verdict is `changes-requested`, the gate ends the turn and shows the engineer
+each finding, numbered, with its suggested fix. Stop there too: give a short overview of what you would
+change and wait. Fix what the engineer picks, then run a fresh review. The rules for what to propose:
+- **Propose critical findings for this change.** Security findings are always critical. A `complexity`
+  finding whose fix only removes code may be proposed too. Leave other `improvement` findings for later:
+  list each one in the PR body under "Found but not fixed" (file, line, summary), and file it in the
+  project's tracker if it has one.
+- **The next review is a fresh reviewer**, not the last one continued. Give it the current diff, blind
+  as before, and the `file:line`s you changed since the last review so it looks there first. Don't pass
+  the earlier findings; they're framing.
+- **In auto mode the work waits for the engineer.** The commit gate refuses the commit until a review
+  passes, so nothing ships while the findings are open.
 - **Large diffs make long loops.** If the diff is big enough that one review can't hold it, suggest
   splitting the change before you ask for a review.
 
