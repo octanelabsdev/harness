@@ -24,7 +24,8 @@ committed changes; `HARNESS_NO_AUTOBOOTSTRAP=1` doesn't skip this step.
 
 ### SessionStart banner (`session_banner`)
 Prints an environment-verified status line at the start of every session — the active config home's
-global ruleset, the harness config + stack, and your BYO agent count. Its whole point is to report
+global ruleset (optional: "none" is not an error), the harness config + stack, each gate that is on
+and whether it **blocks** or only **warns**, and your BYO agent count. Its whole point is to report
 *reality* rather than what the model remembers. You see it as a system message at session start, and
 the model gets the same text as context. Shown unless `components.session_banner` is `false`.
 
@@ -55,8 +56,8 @@ cache-read tokens) and warns **once** at each step: **100K, 150K and 250K tokens
 fixed token counts rather than a share of the window, because cost tracks context size: on a 1M
 window a percentage step stays quiet until 750K, long after turns got expensive. You see a one-line
 `systemMessage` with the context size; the model gets `additionalContext` saying this is information, not an
-instruction to stop, and that it may suggest `/session-end`, `/clear`, `/session-start` at a natural
-break. A step re-arms if context drops back below it (after `/compact`); `/clear` starts a new
+instruction to stop, and that at a natural break it may offer to write down where the work stands so
+you can `/clear`. A step re-arms if context drops back below it (after `/compact`); `/clear` starts a new
 session, so it starts fresh. Shown unless `components.context_warning` is `false`.
 
 A story's `budget: S`, `M` or `L` in `.claude/current-story.yaml` makes the first, second or third step
@@ -78,7 +79,10 @@ When a turn ends with implementation code changed (per `impl_dirs`), it **runs t
 `test_command`** and **blocks** (`exit 2`) if it fails — a red test is a fact, not a judgment, so it
 is safe to block on. It also **advises** (never blocks) when a UI/impl change (per `ui_dirs`) shipped
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
-`stop_hook_active` so it can never loop. Inert unless `components.verification_gate` is `true`. A git
+`stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
+10 files or 400 lines against the last commit, new files included), it
+shows the user a **LARGE CHANGE** note suggesting smaller PRs before the review. The note never blocks
+and shows once per base commit. Inert unless `components.verification_gate` is `true`. A git
 repo with no `harness.json` runs it **warn-only** from the detected stack preset (see
 [configuration.md](configuration.md#no-config-the-implicit-profile)).
 
@@ -109,11 +113,13 @@ too long, timeout, bad settings), the gate blocks as **UNVERIFIED** or **SETUP E
 pass. To run the suite by hand under the same lock: `tools/run_tests.sh -- bin/ci`.
 
 **Review layer (`components.review_gate`, opt-in, default off).** When on, the same Stop hook also
-requires a **verified blind-review artifact** for the current diff: the `blind-review` skill writes
-`.claude/.review/current.json`, and `tools/review_verify.sh` refuses it unless its `diff_sha` matches
-the current tree and every finding cites a `file:line` actually in the diff (so a hand-written green
-result can't satisfy it). `verdict: changes-requested` or a missing/stale artifact **blocks**;
-`.claude/.verification-warn` downgrades it.
+requires a **verified blind-review artifact** for the current diff. The harness writes it, not the
+implementer: the review recorder (below) saves the reviewer's own report to `.claude/.review/current.json`.
+`tools/review_verify.sh` refuses the artifact unless it matches the stamp the recorder wrote beside the
+reviewer's transcript, its `diff_sha` matches the current tree, and every finding cites a
+`file:line` actually in the diff. So a file the implementer writes, rewords, or re-stamps can't satisfy
+it. `verdict: changes-requested` or a missing/stale artifact **blocks**; `.claude/.verification-warn`
+downgrades it.
 
 **Spec review.** When `.claude/current-story.yaml` exists, the review layer also wants a second,
 separate report, `.claude/.review/spec.json`. A fresh blind reviewer sees only the diff and the card's
@@ -131,6 +137,24 @@ or not, makes it stale. Findings are checked against the same base-relative diff
 validate after the commit. An artifact without a full-sha `base` is checked the old way: it is fresh
 only while the reviewed changes are uncommitted. This replaces the old `.claude/.last-review` check, which
 compared a model-written marker to HEAD and couldn't tell a real review from a claimed one.
+
+**Review rounds are capped at two.** The review recorder logs each round in `.claude/.review/rounds.jsonl`,
+one line per reviewer report. Once two reviews of the same work (same `base`) are
+recorded and the latest still asks for changes, or the code changed after it, the Stop gate stops sending
+the agent back. It ends the turn with a **REVIEW NEEDS A HUMAN** message naming the open findings. The
+commit gate still refuses the commit, so in auto mode the loop ends without the code shipping. A person
+then fixes and re-reviews, or accepts the risk with `.claude/.verification-warn`. The `blind-review` skill
+also tells the agent to fix only critical findings and list improvement findings in the PR body as found
+but not fixed.
+
+### Review recorder (`review_record`) — SubagentStop hook
+Active when `components.review_gate` is on. When a subagent finishes and its final message is a review
+(a JSON object with `verdict` and `findings`), it stamps the review with the current `diff_sha` and `base`
+and writes `.claude/.review/current.json`, or `spec.json` when the review has `criteria`. It also writes
+the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
+reviewer continued with SendMessage fires it again, so each round replaces the last; every round is
+also logged in `.claude/.review/rounds.jsonl` for the round cap. It never blocks.
+Any other subagent's message is ignored.
 
 ### Commit gate (`commit_gate`) — PreToolUse/PostToolUse hook
 `git commit`, `git push` and `gh pr create` need a green `test_command` run on the exact tree being
@@ -348,13 +372,13 @@ matching page outside the contents plus the next two.
 Agents can invoke this skill too (see [agents.md](agents.md) → the bookshelf directive).
 
 ### `blind-review`
-Produces an independent, **blind** review of the current diff and writes the findings artifact the
-verification gate's review layer checks (`.claude/.review/current.json`). Blind = the reviewer sees the
+Produces an independent, **blind** review of the current diff. The review recorder saves the reviewer's
+report as the artifact the verification gate's review layer checks (`.claude/.review/current.json`). Blind = the reviewer sees the
 diff, the rules, and ground-truth, but **not** the card/conversation/intent that produced the code —
 the framing that would prime it to rationalize the mistake. It delegates to your project's reviewer
-(BYO; Rails → `dhh-code-reviewer`), then records structured findings that `tools/review_verify.sh`
-re-checks against the diff. Load it when `review_gate` is on, or any time you want a verified review.
-With a current story it also runs the spec pass described above, writing `.claude/.review/spec.json`.
+(BYO; Rails → `dhh-code-reviewer`), which ends with its findings as JSON. `tools/review_verify.sh`
+re-checks them against the diff. Load it when `review_gate` is on, or any time you want a verified review.
+With a current story it also runs the spec pass described above, recorded as `.claude/.review/spec.json`.
 
 ### `operator-tests`
 Tests that prove the operator finished the task the code exists for: name the task in plain English,
@@ -367,8 +391,9 @@ being asked. Guardrails VERIFY item V14 checks that the report path is quoted be
 ### `rca`
 The post-feature RCA, for every feature — not only the broken ones: what went wrong before it shipped
 and what caught it, the error class, the guard that prevents it, and what was claimed without
-verification. The same class twice means the fix is structural. Saved where your global CLAUDE.md says
-notes live; out-of-scope findings stay filed per VERIFY V13.
+verification. The same class twice means the fix is structural. Saved where the project's or your
+notes live when they name a place, otherwise in the repo at `docs/rca/<date>-<slug>.md`, never in a temp
+folder; out-of-scope findings stay filed per VERIFY V13.
 
 ### `voice`
 Drafts messages the user sends under their own name from a voice profile (the `Voice profile: <path>`

@@ -1,6 +1,6 @@
 ---
 name: blind-review
-description: Produce a blind code review of the current diff and write the findings artifact the verification gate checks. Load before finishing a code change when the review gate is on (components.review_gate), or whenever you want an independent review of the working-tree diff. Stack-agnostic; the reviewer is BYO (your project's reviewer agent, e.g. Rails -> dhh-code-reviewer).
+description: Produce a blind code review of the current diff; the harness records the reviewer's findings as the artifact the verification gate checks. Load before finishing a code change when the review gate is on (components.review_gate), or whenever you want an independent review of the working-tree diff. Stack-agnostic; the reviewer is BYO (your project's reviewer agent, e.g. Rails -> dhh-code-reviewer).
 ---
 
 # Blind Review
@@ -11,12 +11,17 @@ the card, the conversation, or the intent that produced the code — only the di
 and the catalog of ways code fails. That is what stops a reviewer from rationalizing the very mistake
 the task framing introduced.
 
-## Why an artifact (and why you can't fake it)
-A Stop hook can't spawn a reviewer, so the gate can't *run* the review — it verifies what you wrote.
-`tools/review_verify.sh` refuses an artifact whose `diff_sha` doesn't match the current tree (measured
-against the recorded `base` commit, so committing the reviewed work doesn't invalidate it), or whose
-findings cite `file:line`s that aren't in the diff. So you cannot satisfy the gate by hand-writing a
-green result: the review has to engage with the real changed lines, on the real current diff.
+## Why an artifact (and who writes it)
+A Stop hook can't spawn a reviewer, so the gate can't *run* the review. It checks a record of one. **The
+harness writes that record, not you.** When a reviewer subagent finishes with its findings JSON as its
+final message, the `review_record.sh` SubagentStop hook stamps it with the current `diff_sha` and `base`
+and writes `.claude/.review/current.json` (or `spec.json` for a report with `criteria`).
+`tools/review_verify.sh` then refuses the record if:
+- it doesn't match the stamp the hook wrote beside the reviewer's transcript. A file you write, reword,
+  or re-stamp fails here.
+- its `diff_sha` doesn't match the current tree (measured against `base`, so committing the reviewed
+  work keeps it fresh; any further edit makes it stale).
+- a finding cites a `file:line` that isn't in the diff.
 
 ## Steps
 1. **Pin the diff's identity.** From the repo root, run
@@ -30,19 +35,36 @@ green result: the review has to engage with the real changed lines, on the real 
    plan, or what the change was "supposed" to do. Tell it explicitly: judge whether the change is
    correct on its own terms; every finding must cite `file:line` in the diff and a concrete failure
    scenario; state plainly when there are no critical issues.
-3. **Write the artifact** to `.claude/.review/current.json`, conforming to
+
+   Tell it to **end with one JSON object as its final message**, conforming to
    `${CLAUDE_PLUGIN_ROOT}/tools/review-findings.schema.json`:
-   - `diff_sha` and `base`: the values from step 1 (re-run both if you edited anything after
-     reviewing). With `base` recorded, committing the reviewed changes keeps the artifact fresh; any
-     further edit, committed or not, makes it stale.
    - `verdict`: `pass` (no critical findings) or `changes-requested`.
    - `findings[]`: each with `file`, `line` (a line in the diff), `severity` (`critical`|`improvement`),
-     `category`, `summary`, `failure_scenario`, and `evidence` — for a structural claim, the ground-truth
-     introspection you ran (e.g. `bin/rails runner`), never a partial-read guess.
+     `category`, `summary`, `failure_scenario`, and `evidence` (for a structural claim, the ground-truth
+     introspection it ran, e.g. `bin/rails runner`, never a partial-read guess).
+
+   It leaves out `diff_sha` and `base`; the hook adds them.
+3. **Don't write the artifact.** The hook records it when the reviewer finishes. Never create, edit, or
+   re-stamp `.claude/.review/*.json` yourself, by any tool or script: the gate refuses it.
 4. **Verify locally.** `bash ${CLAUDE_PLUGIN_ROOT}/tools/review_verify.sh` — exit 0 = pass, 1 =
-   changes-requested, 2 = stale/invalid. Exit 2 means your artifact doesn't match the current diff
-   (you edited after reviewing) — re-review. Exit 1 means address the critical findings and re-review;
-   don't paper over the gate with `.claude/.verification-warn` unless a human decides to accept the risk.
+   changes-requested, 2 = missing or not the reviewer's own report, 3 = stale (you edited after the
+   review). Don't paper over the gate with `.claude/.verification-warn` unless a human decides to accept
+   the risk.
+
+## Rounds: fix criticals, defer the rest, stop at two
+A review loop that fixes everything it's told can run for thousands of lines. The rules:
+- **Fix critical findings only.** Leave `improvement` findings alone in this change. List each one in the
+  PR body under "Found but not fixed" (file, line, summary), and file it in the project's tracker if it
+  has one. A later change picks it up.
+- **Round 2 is a fresh reviewer**, not the round-1 reviewer continued. Give it the current diff, blind as
+  before, and the `file:line`s you changed since round 1 so it looks there first. Don't pass the round-1
+  findings; they're framing.
+- **Two rounds per piece of work.** After the second recorded review of the same work, the gate stops
+  asking for more if the review still requests changes, or if you edited after it. It ends the turn with
+  a "needs a human" message instead. Don't start a third round on your own; report the open findings to
+  the user and stop. The commit gate keeps refusing the commit until a person decides, in auto mode too.
+- **Large diffs make long loops.** If the diff is big enough that one review can't hold it, suggest
+  splitting the change before you ask for a review.
 
 ## The spec pass (when a story is active)
 When `.claude/current-story.yaml` exists, the gate also wants a **second, separate** blind review. It
@@ -55,7 +77,8 @@ to the card. The spec pass sees the criteria and nothing else of the story's fra
    Withhold the goal, the business rules, the conversation and the plan. Ask it to answer each criterion
    `met` or `unmet`. A `met` names its evidence: the `file:line` in the diff that does it, or the test that
    proves it. An `unmet` says what's missing; a criterion nothing in the diff addresses is unmet.
-2. Write `.claude/.review/spec.json`, with the same `diff_sha` and `base` as the code review. It holds:
+2. Tell it to end with one JSON object as its final message. The hook records it as
+   `.claude/.review/spec.json`; you don't write it. The object holds:
    - `criteria[]`: one `{ index, status, evidence }` per criterion;
    - `findings[]`: diff-line findings, as in the code review;
    - `verdict`: `pass` only when every criterion is met and no finding is critical.

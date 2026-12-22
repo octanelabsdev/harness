@@ -99,10 +99,11 @@ verification gate verifies the result. Your reviewer (BYO — Rails ships `dhh-c
 - **Emit structured findings** conforming to `${CLAUDE_PLUGIN_ROOT}/tools/review-findings.schema.json`:
   a `verdict` (`pass` | `changes-requested`) and `findings[]` with `file`, `line` (a line in the diff),
   `severity` (`critical` | `improvement`), `category`, `summary`, `failure_scenario`, and `evidence`.
-  The `blind-review` skill records this to `.claude/.review/current.json`.
+  Return it as the JSON of your **final message**: the harness's SubagentStop hook records it to
+  `.claude/.review/current.json`. Don't write that file; nobody else should either.
 - **Cite real diff lines + concrete failure scenarios.** `tools/review_verify.sh` rejects the artifact
-  if its `diff_sha` doesn't match the current tree or a finding cites a line not in the diff — so a
-  hand-written green result can't satisfy the gate. State a clean `pass` plainly; don't invent findings.
+  if it isn't the one the hook recorded from your final message, its `diff_sha` doesn't match the current tree, or a
+  finding cites a line not in the diff — so a hand-written green result can't satisfy the gate. State a clean `pass` plainly; don't invent findings.
 
 A reviewer that doesn't emit the schema still works as a normal review agent; it just can't satisfy the
 automated `review_gate` (which stays opt-in, default off).

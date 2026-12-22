@@ -9,10 +9,16 @@
 #   review_verify.sh --emit-sha          print sha256 of the reviewed diff (the tree vs HEAD). The review
 #                                        stamps it into the artifact as diff_sha.
 #   review_verify.sh --emit-base         print the full sha of HEAD. The review stamps it as base.
+#   review_verify.sh --extract           read a reviewer's report on stdin, print the review it carries
+#                                        (exit 1 if it carries none). Used by hooks/review_record.sh.
+#   review_verify.sh --rounds [kind]     print how many review rounds the hook recorded for the work the
+#                                        current artifact covers (kind: current, the default, or spec).
 #   review_verify.sh [artifact-path]     verify the artifact (default .claude/.review/current.json):
 #     exit 0 = valid artifact AND verdict:pass                              -> allow the stop
 #     exit 1 = valid artifact AND verdict:changes-requested (critical)      -> block, surface findings
-#     exit 2 = missing / malformed / stale / a finding cites a non-diff line -> block
+#     exit 2 = missing / malformed / not the reviewer's own report /
+#              a finding cites a non-diff line                              -> block
+#     exit 3 = a real review, but of an older diff (edited after review)    -> block, re-review
 #
 # Committing reviewed work: with a base stamped, the gate re-renders the current tree against base, so
 # the reviewed changes can be committed (in any number of commits) and the artifact stays fresh. Any
@@ -52,18 +58,48 @@ reviewed_diff() { if [ -n "${BASE:-}" ]; then base_diff "$BASE"; else uncommitte
 sha_cmd()  { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi; }
 diff_sha() { reviewed_diff | sha_cmd | awk '{print $1}'; }
 
+# A reviewer's report as text -> the review it carries, in a canonical form. The outermost {...} is the
+# review, so a fence or a sentence around the JSON doesn't matter.
+REVIEW_JQ='
+def extract: (try (.[index("{"):rindex("}") + 1] | fromjson) catch null)
+  | if type == "object" and (.verdict|type) == "string" and (.findings|type) == "array" then . else empty end;
+def canon: {verdict, findings} + (if has("criteria") then {criteria} else {} end);'
+
 case "${1:-}" in
   --emit-sha)  BASE="$(git rev-parse --verify HEAD)" || exit 2; diff_sha; exit 0 ;;
   --emit-base) git rev-parse --verify HEAD; exit $? ;;
+  --extract)   out="$(jq -Rs -cS "$REVIEW_JQ extract | canon")" && [ -n "$out" ] || exit 1; printf '%s\n' "$out"; exit 0 ;;
+  --rounds)
+    # Distinct reviewer reports for the work the latest review covers (its base). A padded ledger only
+    # reaches the cap sooner, and the cap hands the call to the user with the commit still refused.
+    art=".claude/.review/${2:-current}.json"; ledger=".claude/.review/rounds.jsonl"
+    [ -f "$art" ] && [ -f "$ledger" ] || { echo 0; exit 0; }
+    jq -rs --arg k "${2:-current}" --arg b "$(jq -r '.base // "" | strings' "$art" 2>/dev/null)" \
+      'map(select(.kind == $k and .base == $b) | [.transcript, .review]) | unique | length' "$ledger" 2>/dev/null || echo 0
+    exit 0 ;;
 esac
 
 ART="${1:-.claude/.review/current.json}"
-[ -f "$ART" ] || { echo "review: no review artifact at $ART — run the code-review skill on this diff" >&2; exit 2; }
+[ -f "$ART" ] || { echo "review: no review artifact at $ART — run the blind-review skill on this diff" >&2; exit 2; }
 jq -e . "$ART" >/dev/null 2>&1 || { echo "review: $ART is not valid JSON" >&2; exit 2; }
 jq -e '(.diff_sha|type=="string") and (.verdict|type=="string") and (.findings|type=="array")' "$ART" >/dev/null 2>&1 \
   || { echo "review: artifact missing required diff_sha/verdict/findings" >&2; exit 2; }
 verdict="$(jq -r '.verdict' "$ART")"
 case "$verdict" in pass|changes-requested) ;; *) echo "review: invalid verdict '$verdict'" >&2; exit 2 ;; esac
+
+# The review must be one the harness recorded. review_record.sh (a SubagentStop hook) writes this file
+# from the reviewer's final message and logs the same review, diff_sha and base in a stamp beside the
+# reviewer's transcript. A file the implementer writes, rewords, or moves onto a newer diff has no stamp.
+not_recorded() {
+  echo "review: $ART is not a reviewer's own report ($1). The harness writes it when the reviewer finishes:" \
+    "have the reviewer return its findings JSON as its final message, and never write or edit this file yourself." >&2
+  exit 2
+}
+TRANSCRIPT="$(jq -r '.recorded_by.transcript // empty | strings' "$ART")"
+[[ "$TRANSCRIPT" == */subagents/agent-*.jsonl ]] || not_recorded "recorded_by.transcript is not a subagent transcript"
+jq -se --arg w "$(jq -cS "$REVIEW_JQ canon" "$ART")" --arg s "$(jq -r '.diff_sha' "$ART")" --arg b "$(jq -r '.base // "" | strings' "$ART")" \
+  'any(.[]; .review == $w and .diff_sha == $s and .base == $b)' "${TRANSCRIPT%.jsonl}.harness-stamps" >/dev/null 2>&1 \
+  || not_recorded "it doesn't match what the harness stamped when the reviewer finished"
 
 # Only a full commit sha pins a review; a symbolic ref like HEAD or main moves, so it is treated as legacy.
 BASE="$(jq -r '.base // empty | strings' "$ART")"
@@ -76,7 +112,7 @@ fi
 
 if [ "$(diff_sha)" != "$(jq -r '.diff_sha' "$ART")" ]; then
   echo "review: artifact is stale — it reviewed a different diff than the current tree (edit-after-review). Re-run the review." >&2
-  exit 2
+  exit 3
 fi
 
 # Set of file:new-line inside a changed hunk (added + context lines are citable; removed lines aren't).

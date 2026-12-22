@@ -1,19 +1,30 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Blind-review findings artifact",
-  "description": "The artifact a blind code review writes to .claude/.review/current.json. review_verify.sh is the authoritative gate; this schema documents the shape. The verdict is COMPUTED by the reviewer over the diff, and re-verified against the diff by review_verify.sh — it is never a self-asserted stamp.",
+  "description": "The record of a blind review at .claude/.review/current.json (spec.json for the spec pass). The reviewer returns verdict, findings and, for a spec pass, criteria as the JSON of its final message; hooks/review_record.sh adds diff_sha, base and recorded_by and writes the file. review_verify.sh is the authoritative gate: it refuses a record that does not match the stamp the hook wrote beside the reviewer's transcript. The implementer never writes this file.",
   "type": "object",
   "additionalProperties": true,
-  "required": ["diff_sha", "verdict", "findings"],
+  "required": ["diff_sha", "verdict", "findings", "recorded_by"],
   "properties": {
     "base": {
       "type": "string",
-      "description": "Full sha of HEAD when the review was stamped (`review_verify.sh --emit-base`). The gate re-renders the current tree against this commit, so committing the reviewed work keeps the artifact fresh while any later edit makes it stale. Absent, or not a full sha (e.g. a symbolic ref), the gate checks only the uncommitted diff (`git diff HEAD` + untracked)."
+      "description": "Added by review_record.sh: full sha of HEAD when the reviewer finished (`review_verify.sh --emit-base`). The gate re-renders the current tree against this commit, so committing the reviewed work keeps the artifact fresh while any later edit makes it stale. Absent, or not a full sha (e.g. a symbolic ref), the gate checks only the uncommitted diff (`git diff HEAD` + untracked)."
     },
     "diff_sha": {
       "type": "string",
-      "description": "sha256 of the exact diff that was reviewed (`review_verify.sh --emit-sha`). The gate recomputes the current diff (against `base` when present) and refuses the artifact if this does not match (edited-after-review => stale).",
+      "description": "Added by review_record.sh: sha256 of the diff when the reviewer finished (`review_verify.sh --emit-sha`). The gate recomputes the current diff (against `base` when present) and refuses the artifact if this does not match (edited-after-review => stale).",
       "pattern": "^[0-9a-f]{64}$"
+    },
+    "recorded_by": {
+      "type": "object",
+      "description": "Added by review_record.sh. The gate checks the record against the hook's stamp beside `transcript` (<transcript>.harness-stamps).",
+      "required": ["transcript"],
+      "properties": {
+        "agent_type": { "type": "string", "description": "The reviewer's agent type, e.g. dhh-code-reviewer." },
+        "agent_id": { "type": "string" },
+        "transcript": { "type": "string", "description": "The reviewer's own transcript, .../subagents/agent-<id>.jsonl." },
+        "recorded_at": { "type": "string", "description": "ISO-8601 time the hook recorded the review." }
+      }
     },
     "reviewed_at": {
       "type": "string",

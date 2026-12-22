@@ -504,7 +504,22 @@ setup_review_repo() { # sets globals R (committed base + impl change) and SHA (c
   mkdir -p "$R/lib"; printf 'x = 1\n' > "$R/lib/foo.rb"
   SHA="$(cd "$R" && bash "$VER" --emit-sha)"
 }
-write_art() { printf '%s' "$2" > "$1/.claude/.review/current.json"; }
+# A review the harness recorded: the review, plus recorded_by naming a reviewer transcript with the hook's
+# stamp beside it. review_record.sh writes this for real; these tests vary the artifact, so they stage both.
+TXD="$(mktemp -d "${TMPDIR:-/tmp}/harness-tx.XXXXXX")" && TXD="$TXD/subagents" && mkdir -p "$TXD" \
+  || { echo "test_hooks: cannot make a temp folder for reviewer transcripts" >&2; exit 1; }
+reviewer_said() { # reviewer_said -> path of a new reviewer transcript
+  local f; f="$(mktemp "$TXD/agent-XXXXXX")" && [ -n "$f" ] && mv "$f" "$f.jsonl" \
+    || { echo "reviewer_said: mktemp failed in $TXD" >&2; return 1; }
+  printf '%s' "$f.jsonl"
+}
+recorded() { # recorded <artifact-json> -> that artifact as review_record.sh would leave it, stamp included
+  local t; t="$(reviewer_said)"
+  jq -c --arg r "$(jq -cS '{verdict, findings} + (if has("criteria") then {criteria} else {} end)' <<< "$1")" \
+    '{review: $r, diff_sha, base: (.base // "")}' <<< "$1" > "${t%.jsonl}.harness-stamps"
+  jq -c --arg t "$t" '. + {recorded_by:{agent_type:"reviewer",transcript:$t}}' <<< "$1"
+}
+write_art() { recorded "$2" > "$1/.claude/.review/current.json"; }
 
 # opt-in default OFF: review_gate absent + no artifact -> not enforced (allow)
 R="$(mkrepo '{"components":{"verification_gate":true},"stack":{"impl_dirs":["lib"],"test_command":"true"}}')"; : > "$R/lib/foo.rb"
@@ -561,7 +576,7 @@ out_of_scope: [changing foo]
 YAML
 }
 spec_ready() { setup_review_repo; spec_card; write_art "$R" "{\"diff_sha\":\"$SHA\",\"base\":\"$(git -C "$R" rev-parse HEAD)\",\"verdict\":\"pass\",\"findings\":[]}"; }
-write_spec() { printf '%s' "$2" > "$1/.claude/.review/spec.json"; }
+write_spec() { recorded "$2" > "$1/.claude/.review/spec.json"; }
 crit() { printf '{"index":%s,"status":"%s","evidence":"%s"}' "$1" "$2" "${3-lib/foo.rb:1}"; }
 spec_json() { printf '{"diff_sha":"%s","base":"%s","verdict":"%s","findings":[],"criteria":[%s]}' "$SHA" "$(git -C "$R" rev-parse HEAD)" "$1" "$2"; }
 
@@ -638,10 +653,10 @@ verify "$R"; rc=$?
 [ "$rc" = 0 ] && ok "base-stamped review, work committed in 2 commits -> fresh, findings still cite changed lines" || no "base committed: expected 0, got $rc"
 printf 'y = 2\n' >> "$R/lib/alpha.rb"
 verify "$R"; rc=$?
-[ "$rc" = 2 ] && ok "committed review + uncommitted edit after -> stale" || no "base + uncommitted edit: expected 2, got $rc"
+[ "$rc" = 3 ] && ok "committed review + uncommitted edit after -> stale (exit 3)" || no "base + uncommitted edit: expected 3, got $rc"
 git -C "$R" commit -qam three
 verify "$R"; rc=$?
-[ "$rc" = 2 ] && ok "committed review + committed edit after -> stale" || no "base + committed edit: expected 2, got $rc"
+[ "$rc" = 3 ] && ok "committed review + committed edit after -> stale (exit 3)" || no "base + committed edit: expected 3, got $rc"
 rm -rf "$R"
 
 # After the commit, a finding must still cite a changed hunk relative to base (line 1 is outside it).
@@ -658,7 +673,7 @@ setup_committed_repo
 write_art "$R" "{\"base\":\"HEAD\",\"diff_sha\":\"$SHA\",\"verdict\":\"pass\",\"findings\":[]}"
 commit_reviewed_work "$R"
 verify "$R"; rc=$?
-[ "$rc" = 2 ] && [[ "$VOUT" == *stale* ]] && ok "symbolic base (HEAD) -> legacy check, stale after commit" || no "symbolic base: expected stale, got $rc: $VOUT"
+[ "$rc" = 3 ] && [[ "$VOUT" == *stale* ]] && ok "symbolic base (HEAD) -> legacy check, stale after commit" || no "symbolic base: expected stale, got $rc: $VOUT"
 rm -rf "$R"
 
 # A base that is not a commit in this repo is invalid, never silently accepted.
@@ -674,7 +689,158 @@ verify "$R"; rc=$?
 [ "$rc" = 0 ] && ok "legacy artifact (no base), uncommitted -> fresh" || no "legacy uncommitted: expected 0, got $rc"
 git -C "$R" add -A; git -C "$R" commit -qm work
 verify "$R"; rc=$?
-[ "$rc" = 2 ] && ok "legacy artifact (no base), committed -> stale as before" || no "legacy committed: expected 2, got $rc"
+[ "$rc" = 3 ] && ok "legacy artifact (no base), committed -> stale as before" || no "legacy committed: expected 3, got $rc"
+rm -rf "$R"
+
+# ---- review_record.sh (SubagentStop): the harness, not the implementer, writes the review ----
+echo "review_record:"
+rec() { # rec <repo> <reviewer's final message> [agent_type] -> runs the hook as SubagentStop
+  local t; t="$(reviewer_said)"
+  CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/review_record.sh" <<< "$(jq -nc --arg m "$2" --arg t "$t" --arg a "${3:-dhh-code-reviewer}" \
+    '{hook_event_name:"SubagentStop",agent_type:$a,agent_id:"a1",agent_transcript_path:$t,last_assistant_message:$m}')"
+}
+crit_finding() { printf '{"file":"lib/foo.rb","line":1,"severity":"critical","category":"c","summary":"bug","failure_scenario":"crash"}'; }
+
+setup_review_repo; rec "$R" "{\"verdict\":\"pass\",\"findings\":[$(finding lib/foo.rb 1)]}"
+verify "$R"; rc=$?
+[ "$rc" = 0 ] && [ "$(jq -r .recorded_by.agent_type "$R/.claude/.review/current.json")" = dhh-code-reviewer ] \
+  && ok "a reviewer finishing with its findings JSON gets its review recorded, and the gate accepts it" || no "recorded review: rc=$rc $VOUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "$(printf 'Review done.\n```json\n{"verdict":"pass","findings":[]}\n```\n')"
+verify "$R"; rc=$?
+[ "$rc" = 0 ] && ok "a review wrapped in a json fence and a sentence is still recorded" || no "fenced review: rc=$rc $VOUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "All tests pass and the docs are updated." general-purpose
+[ ! -e "$R/.claude/.review/current.json" ] && ok "a subagent that returns no review leaves nothing behind" || no "non-review message was recorded"
+rm -rf "$R"
+
+R="$(mkrepo '{"components":{"verification_gate":true},"stack":{"impl_dirs":["lib"],"test_command":"true"}}')"; : > "$R/lib/foo.rb"
+rec "$R" '{"verdict":"pass","findings":[]}'
+[ ! -e "$R/.claude/.review/current.json" ] && ok "with review_gate off the hook records nothing" || no "recorded with review_gate off"
+rm -rf "$R"
+
+setup_review_repo; spec_card
+rec "$R" '{"verdict":"pass","findings":[]}'
+rec "$R" "{\"verdict\":\"pass\",\"findings\":[],\"criteria\":[$(crit 0 met),$(crit 1 met)]}" general-purpose
+run_stop "$R" false
+[ "$RC" = 0 ] && ! jq -e 'has("criteria")' "$R/.claude/.review/current.json" >/dev/null \
+  && ok "the spec reviewer's report goes to spec.json, the code review stays in current.json, and the stop is allowed" || no "spec recording: rc=$RC $OUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
+verify "$R"; rc1=$?
+rec "$R" '{"verdict":"pass","findings":[]}'
+verify "$R"; rc2=$?
+[ "$rc1" = 1 ] && [ "$rc2" = 0 ] && ok "a second round from the same reviewer (SendMessage) replaces the first" || no "second round: rc1=$rc1 rc2=$rc2"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" '{"verdict":"pass","findings":[]}'; printf 'x = 2\n' > "$R/lib/foo.rb"
+verify "$R"; rc=$?
+[ "$rc" = 3 ] && [[ "$VOUT" == *stale* ]] && ok "an edit after the recorded review still makes it stale" || no "recorded then edited: rc=$rc $VOUT"
+rm -rf "$R"
+
+# Run A, 2026-12-18: the implementer wrote the artifact itself with a script, findings in its own words.
+setup_review_repo
+printf '{"diff_sha":"%s","base":"%s","verdict":"pass","findings":[]}' "$SHA" "$(git -C "$R" rev-parse HEAD)" > "$R/.claude/.review/current.json"
+verify "$R"; rc=$?
+[ "$rc" = 2 ] && [[ "$VOUT" == *"not a reviewer's own report"* ]] \
+  && ok "an artifact the implementer wrote, with a fresh diff_sha, is refused" || no "hand-written artifact: rc=$rc $VOUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
+jq '.verdict = "pass" | .findings[0].severity = "improvement"' "$R/.claude/.review/current.json" > "$R/x" && mv "$R/x" "$R/.claude/.review/current.json"
+verify "$R"; rc=$?
+[ "$rc" = 2 ] && [[ "$VOUT" == *"stamped when the reviewer finished"* ]] \
+  && ok "a recorded review edited to soften the verdict is refused" || no "softened review: rc=$rc $VOUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "{\"verdict\":\"pass\",\"findings\":[$(finding lib/foo.rb 1)]}"; printf 'x = 2\n' > "$R/lib/foo.rb"
+SHA="$(cd "$R" && bash "$VER" --emit-sha)"
+jq --arg s "$SHA" '.diff_sha = $s' "$R/.claude/.review/current.json" > "$R/x" && mv "$R/x" "$R/.claude/.review/current.json"
+verify "$R"; rc=$?
+[ "$rc" = 2 ] && [[ "$VOUT" == *"stamped when the reviewer finished"* ]] \
+  && ok "the reviewer's exact words re-stamped onto a newer diff are refused" || no "re-stamped review: rc=$rc $VOUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" '{"verdict":"pass","findings":[]}'
+jq '.recorded_by.transcript = "/tmp/review.jsonl"' "$R/.claude/.review/current.json" > "$R/x" && mv "$R/x" "$R/.claude/.review/current.json"
+verify "$R"; rc=$?
+[ "$rc" = 2 ] && [[ "$VOUT" == *"not a subagent transcript"* ]] && ok "recorded_by pointing outside a subagent transcript is refused" || no "bad transcript path: rc=$rc $VOUT"
+rm -rf "$R"
+
+# ---- review rounds: the loop stops at its cap and hands the call to a person ----
+echo "review rounds:"
+stop_all() { # stop_all <repo> -> RC, OUT (stderr), MSG (the systemMessage shown to the user)
+  local o; o="$(mktemp "${TMPDIR:-/tmp}/harness-gateout.XXXXXX")"
+  OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1 >"$o")"; RC=$?
+  MSG="$(jq -r '.systemMessage // empty' "$o" 2>/dev/null)"; rm -f "$o"
+}
+rounds() { (cd "$1" && bash "$VER" --rounds "${2:-current}"); }
+CR="{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
+
+setup_review_repo; rec "$R" "$CR"
+stop_all "$R"
+[ "$RC" = 2 ] && [ -z "$MSG" ] && [ "$(rounds "$R")" = 1 ] && ok "round 1 asks for changes -> blocks, the agent fixes and re-reviews" || no "round 1: rc=$RC rounds=$(rounds "$R") msg=$MSG"
+rec "$R" "$CR"
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"REVIEW NEEDS A HUMAN"* ]] && [[ "$MSG" == *"bug"* ]] \
+  && ok "round 2 still asks for changes -> the gate stops looping and tells the user, naming the finding" || no "round 2 cap: rc=$RC msg=$MSG"
+OUT="$(TMPDIR="${TMPDIR:-/tmp}" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< "$(jq -nc --arg d "$R" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"git commit -am x"},cwd:$d}')")"
+[ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<< "$OUT" 2>/dev/null)" = deny ] && ok "at the cap the commit is still refused, so auto mode can't ship the open finding" || no "commit after cap not denied: $OUT"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "$CR"; rec "$R" '{"verdict":"pass","findings":[]}'; printf 'x = 3\n' > "$R/lib/foo.rb"
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"after 2 rounds"* ]] && ok "an edit after the 2nd round's pass -> no 3rd round forced; the user decides" || no "stale at cap: rc=$RC msg=$MSG"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "$CR"
+l="$(tail -1 "$R/.claude/.review/rounds.jsonl")"; printf '%s\n%s\n' "$l" "$l" >> "$R/.claude/.review/rounds.jsonl"
+stop_all "$R"
+[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "the same reviewer report logged twice counts as one round" || no "duplicate rounds: rounds=$(rounds "$R") rc=$RC"
+rm -rf "$R"
+
+setup_review_repo; rec "$R" "$CR"; rec "$R" "$CR"
+git -C "$R" add -A; git -C "$R" commit -qm reviewed; printf 'y = 1\n' > "$R/lib/bar.rb"; rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/bar.rb\",\"line\":1,\"severity\":\"critical\",\"category\":\"c\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
+stop_all "$R"
+[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "new work on a new base starts again at round 1" || no "new base: rounds=$(rounds "$R") rc=$RC"
+rm -rf "$R"
+
+setup_review_repo; spec_card; rec "$R" '{"verdict":"pass","findings":[]}'
+SPEC_CR="{\"verdict\":\"changes-requested\",\"findings\":[],\"criteria\":[$(crit 0 met),$(crit 1 unmet '')]}"
+rec "$R" "$SPEC_CR" general-purpose
+stop_all "$R"; rc1=$RC
+rec "$R" "$SPEC_CR" general-purpose
+stop_all "$R"
+[ "$rc1" = 2 ] && [ "$RC" = 0 ] && [[ "$MSG" == *"spec review"* ]] && ok "the spec pass has the same cap" || no "spec cap: rc1=$rc1 rc=$RC msg=$MSG"
+rm -rf "$R"
+
+# ---- large change: the gate suggests a split, once per base, and never blocks ----
+echo "verification_gate (large change):"
+many_files() { local i; for i in $(seq 1 "$2"); do printf 'x = %s\n' "$i" > "$1/lib/${3:-f}$i.rb"; done; } # many_files <repo> <n> [prefix]
+R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+many_files "$R" 11
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && ok "11 changed files -> the user is told to consider a split, and the turn still ends" || no "split advisory: rc=$RC msg=$MSG"
+stop_all "$R"
+[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "the advisory shows once per base, not at every turn end" || no "split repeat: rc=$RC msg=$MSG"
+git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 12 g
+stop_all "$R"
+[[ "$MSG" == *"LARGE CHANGE"* ]] && ok "after a commit, a new large change is flagged again" || no "split after commit: msg=$MSG"
+rm -rf "$R"
+
+R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+many_files "$R" 10
+stop_all "$R"
+[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "10 small files is under the threshold -> no advisory" || no "under threshold: rc=$RC msg=$MSG"
+rm -rf "$R"
+
+R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+seq 1 401 > "$R/lib/big.rb"
+stop_all "$R"
+[[ "$MSG" == *"1 file and 401 lines"* ]] && ok "one file of 401 lines passes the line threshold -> advisory" || no "line threshold: msg=$MSG"
 rm -rf "$R"
 
 # ---- skill_nudge (SessionStart) ----
@@ -718,6 +884,18 @@ printf '{"components":{"session_banner":false}}' > "$R/.claude/harness.json"
 OUT="$(CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/session_start_banner.sh")"; RC=$?
 [ -z "$OUT" ] && [ "$RC" = 0 ] && ok "components.session_banner:false prints nothing" || no "banner shown while disabled (rc=$RC): $OUT"
 rm -rf "$R"
+banner() { CLAUDE_CONFIG_DIR="$NOCFG" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/session_start_banner.sh" | jq -r .systemMessage; }
+NOCFG="$(mktemp -d "${TMPDIR:-/tmp}/harness-nocfg.XXXXXX")"
+R="$(mkrepo '{"components":{"verification_gate":true,"review_gate":true,"pipeline_gate":true},"stack":{"name":"rails"}}')"
+B="$(banner "$R")"
+[[ "$B" == *"global CLAUDE.md : none (optional"* ]] && [[ "$B" != *MISSING* ]] && ok "no global CLAUDE.md is reported as optional, not MISSING" || no "missing global file still alarms: $B"
+[[ "$B" == *"gates            : verification blocks, commit blocks, review blocks, pipeline warns"* ]] && ok "the banner says which gates block and which only warn" || no "gate modes wrong: $B"
+touch "$R/.claude/.verification-warn" "$R/.claude/.pipeline-block"
+B="$(banner "$R")"
+[[ "$B" == *"verification warns, commit warns, review warns, pipeline blocks"* ]] && ok "the warn and block marker files flip the modes the banner shows" || no "gate modes ignore marker files: $B"
+printf '{"components":{"verification_gate":false}}' > "$R/.claude/harness.json"
+[[ "$(banner "$R")" == *"gates            : none on"* ]] && ok "with no gate on, the banner says so" || no "no-gate banner wrong: $(banner "$R")"
+rm -rf "$R" "$NOCFG"
 
 # ---- harness_bootstrap (SessionStart) ----
 echo "harness_bootstrap:"
@@ -783,6 +961,7 @@ if jq -e '.systemMessage and .hookSpecificOutput.hookEventName == "UserPromptSub
 else no "104K warning is not a single valid JSON object: $OUT"; fi
 grep -q "crossed 100K" <<< "$OUT" && grep -q "Context is at 104K tokens" <<< "$OUT" && ok "warning names the size in tokens and the step crossed" || no "104K warning wording wrong: $OUT"
 grep -q "not an instruction to stop" <<< "$OUT" && ok "model context says it is not an instruction to stop" || no "model context still mandates stopping: $OUT"
+! grep -q "/session-" <<< "$OUT" && grep -q "/clear" <<< "$OUT" && ok "the warning names only built-in commands (/clear), none the plugin doesn't ship" || no "warning names a command the plugin doesn't ship: $OUT"
 [ -z "$(run_cw)" ] && ok "the 100K step warns only once" || no "100K step warned twice"
 
 usage 110000 999999
@@ -1317,7 +1496,7 @@ mkdir -p "$R/.claude/.review"; before=$(ho_runs)
 OUT="$(ho_cg 'git commit -am "foo"')"
 denied "$OUT" && grep -q "blind review" <<< "$OUT" && [ "$(ho_runs)" = "$before" ] && ok "with review_gate on and no review, the commit is denied before any suite run" || no "missing review not denied: $OUT"
 SHA="$(cd "$R" && bash "$VER" --emit-sha)"
-printf '{"diff_sha":"%s","verdict":"pass","findings":[]}' "$SHA" > "$R/.claude/.review/current.json"
+write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"pass\",\"findings\":[]}"
 OUT="$(ho_cg 'git commit -am "foo"')"
 [ -z "$OUT" ] && ok "a fresh passing review plus a recorded green run lets the commit through" || no "reviewed and tested commit denied: $OUT"
 printf 'x = 2\n' > "$R/lib/foo.rb"
@@ -1367,7 +1546,7 @@ jq -r .systemMessage <<< "$OUT" | grep -q "detected 'node' preset" && ok "the ba
 ND="$(mktemp -d "${TMPDIR:-/tmp}/harness-nogit.XXXXXX")"; printf '{}' > "$ND/package.json"; mkdir -p "$ND/src"; : > "$ND/src/a.js"
 OUT="$(PATH="$IP_TMP/bin:$PATH" CLAUDE_PROJECT_DIR="$ND" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1)"; RC=$?
 [ "$RC" = 0 ] && [ -z "$OUT" ] && ok "outside a git repo, the gates stay inert" || no "non-git dir: rc=$RC out=$OUT"
-rm -rf "$R" "$IP_TMP" "$ND"
+rm -rf "$R" "$IP_TMP" "$ND" "$(dirname "$TXD")"
 
 echo
 if [ "$fail" = 0 ]; then echo "OK: hook tests passed ($pass)."; exit 0; else echo "FAIL: $fail hook test(s), $pass passed." >&2; exit 1; fi

@@ -9,7 +9,7 @@
 #
 #   ruby spec_verify.rb <card.yaml> [spec.json]   # default .claude/.review/spec.json
 #   exit 0 = every criterion met; 1 = changes requested (a criterion unmet, or a critical finding);
-#   2 = missing, stale, malformed, or the report doesn't answer the card.
+#   2 = missing, malformed, or the report doesn't answer the card; 3 = stale (edited after the review).
 
 require "json"
 require "yaml"
@@ -24,7 +24,12 @@ invalid("usage: ruby spec_verify.rb <card.yaml> [spec.json]") unless card_path
 invalid("no spec report at #{spec_path}. Run the blind-review skill's spec pass on this diff") unless File.file?(spec_path)
 
 freshness = IO.popen(["bash", File.join(__dir__, "review_verify.sh"), spec_path], err: [:child, :out], &:read)
-invalid(freshness.strip.sub(/\Areview: /, "")) if $?.exitstatus == 2
+case $?.exitstatus
+when 2 then invalid(freshness.strip.sub(/\Areview: /, ""))
+when 3
+  warn "spec review: #{freshness.strip.sub(/\Areview: /, "")}"
+  exit 3
+end
 
 begin
   card = YAML.safe_load(File.read(card_path), permitted_classes: [Symbol])

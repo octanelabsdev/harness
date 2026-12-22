@@ -4,7 +4,7 @@
 # When a turn ends with implementation code changed (per the stack profile's impl_dirs), it RUNS the
 # project's canonical test_command and BLOCKS if it fails — a red test is a fact, not a judgment, so
 # it is safe to block on. It also reminds (advisory) when a UI/impl change shipped without an
-# operator-journey test. Inert unless components.verification_gate is true in .claude/harness.json; a
+# operator-journey test, and tells the user once per base when the change is big enough to split. Inert unless components.verification_gate is true in .claude/harness.json; a
 # git repo with no harness.json runs it warn-only from the detected stack preset.
 #
 # Enforcement posture: a test_command failure BLOCKS by default (locked decision — Layer-0 checks are
@@ -54,6 +54,18 @@ done <<< "$changed"
 op_note=""
 if [ -n "$ui" ] && [ -n "$op_test" ] && [ -z "$op_changed" ]; then
   op_note="Operator-task test: implementation UI changed but no $op_test/ change. Add a test that walks the operator's journey (act -> assert the observable outcome), not just an internal-state check."
+fi
+
+# Advisory (never blocks): past the split threshold a change is hard to review well. It goes to the user
+# as a systemMessage, once per base commit, since stderr from a Stop hook that exits 0 reaches no one.
+split_note=""
+read -r size_files size_lines < <(harness_diff_size "$repo")
+split_base="$(git rev-parse --verify -q HEAD || echo none)"
+split_marker=.claude/.review/split-advised
+if { [ "$size_files" -gt 10 ] || [ "$size_lines" -gt 400 ]; } \
+   && [ "$(cat "$split_marker" 2>/dev/null || true)" != "$split_base" ]; then
+  split_files_word=files; [ "$size_files" = 1 ] && split_files_word=file
+  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than 10 files or 400 lines). A change this size is hard to review well. Consider splitting it into smaller PRs before the review."
 fi
 
 # Layer 0 — run the canonical test_command and BLOCK on failure (deterministic, unfakeable).
@@ -113,17 +125,38 @@ if [ -n "$test_cmd" ] || [ "$raw_cmd" = auto ]; then
   fi
 fi
 
-# Layer 2 (opt-in via components.review_gate) — a blind code review must exist for THIS exact diff,
-# verified against it (not self-reported). review_verify.sh exits 0=pass, 1=changes-requested, 2=stale/missing.
+# Layer 2 (opt-in via components.review_gate) — a blind review must exist for THIS exact diff, recorded
+# from the reviewer and verified against it. review_verify.sh exits 0=pass, 1=changes-requested,
+# 2=missing/invalid, 3=stale; spec_verify.rb answers the same way for the spec pass.
+#
+# Review rounds are capped. Once the hook has recorded REVIEW_MAX_ROUNDS reviews of this work and the
+# latest still asks for changes or is stale, the gate stops sending the agent back for another round and
+# hands the call to a person instead. The commit gate still refuses the commit, so in auto mode the loop
+# ends without the code shipping.
+REVIEW_MAX_ROUNDS=2
+needs_human=""
+gate_review() { # gate_review <kind> <what> <exit code> <output>
+  local rounds
+  [ "$3" = 0 ] && return 0
+  if [ "$3" = 1 ] || [ "$3" = 3 ]; then
+    rounds="$(bash "$HERE/../tools/review_verify.sh" --rounds "$1" 2>/dev/null || true)"
+    if [ "${rounds:-0}" -ge "$REVIEW_MAX_ROUNDS" ]; then
+      needs_human+="$2 review — still not passing after $rounds rounds:"$'\n'"$4"$'\n'
+      return 0
+    fi
+  fi
+  { echo "VERIFICATION GATE — $2 review not satisfied for the current diff:"; printf '%s\n' "$4"; } >&2
+  if harness_verification_warn; then
+    echo "(warn-only — .claude/.verification-warn is present or the repo has no harness.json; not blocking.)" >&2
+    return 0
+  fi
+  exit 2
+}
 if [ "$review_gate" = "true" ]; then
   rv="$HERE/../tools/review_verify.sh"
-  if [ -f "$rv" ] && ! rv_out="$(bash "$rv" 2>&1)"; then
-    { echo "VERIFICATION GATE — code review not satisfied for the current diff:"; printf '%s\n' "$rv_out"; } >&2
-    if harness_verification_warn; then
-      echo "(warn-only — .claude/.verification-warn is present or the repo has no harness.json; not blocking.)" >&2
-    else
-      exit 2
-    fi
+  if [ -f "$rv" ]; then
+    rc=0; rv_out="$(bash "$rv" 2>&1)" || rc=$?
+    gate_review current code "$rc" "$rv_out"
   fi
   # With a current story, a second blind pass checks the diff against the card's acceptance criteria. It
   # is its own report (.claude/.review/spec.json), verified apart from the code review, never merged into it.
@@ -131,16 +164,24 @@ if [ "$review_gate" = "true" ]; then
   if [ -f .claude/current-story.yaml ] && [ -f "$sv" ]; then
     if ! command -v ruby >/dev/null 2>&1; then
       echo "VERIFICATION GATE (advisory): spec review not checked — ruby is not on PATH." >&2
-    elif ! sv_out="$(ruby "$sv" .claude/current-story.yaml 2>&1)"; then
-      { echo "VERIFICATION GATE — spec review not satisfied for the current diff and story:"; printf '%s\n' "$sv_out"; } >&2
-      if harness_verification_warn; then
-        echo "(warn-only — .claude/.verification-warn is present or the repo has no harness.json; not blocking.)" >&2
-      else
-        exit 2
-      fi
+    else
+      rc=0; sv_out="$(ruby "$sv" .claude/current-story.yaml 2>&1)" || rc=$?
+      gate_review spec spec "$rc" "$sv_out"
     fi
   fi
 fi
+
+user_msg=""
+if [ -n "$needs_human" ]; then
+  user_msg="REVIEW NEEDS A HUMAN — the review loop stopped at its cap of $REVIEW_MAX_ROUNDS rounds.
+$needs_human
+Commits stay blocked until you decide: fix the critical findings and run one more review, or accept the risk for this repo (touch .claude/.verification-warn)."
+fi
+if [ -n "$split_note" ]; then
+  user_msg="${user_msg:+$user_msg$'\n\n'}$split_note"
+  mkdir -p .claude/.review && printf '%s\n' "$split_base" > "$split_marker" || true
+fi
+[ -n "$user_msg" ] && jq -nc --arg m "$user_msg" '{systemMessage: $m}'
 
 # test_command passed (or none configured) — surface the advisory heuristic, non-blocking.
 if [ -n "$op_note" ]; then
