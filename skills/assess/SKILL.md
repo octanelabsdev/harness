@@ -15,12 +15,12 @@ One ticket goes in. One PDF of three sheets comes out. The owner reads sheet 1 a
 ## Where things are
 
 - **The skill folder** is the folder this file is in. It holds the scripts (`bin/`), the page template (`template/`) and a made-up example of the data file (`example/assessment.json`). Write nothing there.
-- **The home folder** belongs to the owner. The default is `~/assessments/`. The variable `ASSESS_HOME` names another one. It holds:
+- **The home folder** belongs to the owner, one for each project. Run `<skill>/bin/assess_step --home` from the project to print it. It is, in order: the folder that the variable `ASSESS_HOME` names, or `~/assessments/<project>/`, where `<project>` is the name of the repo's folder. It holds:
   - `settings.yml`: the apps, the docs folder of each app, the core areas file and the story point field.
   - one folder for each ticket, `<home>/<KEY>/`. Below, `<dir>` is that folder.
   - the record of each finished assessment, `<home>/<KEY>/records/<time>/record.json`. Recording a ticket again adds a folder and keeps the old ones.
 
-Read `<home>/settings.yml` before step 1. If it does not exist, stop. Tell the owner to copy `settings.example.yml` from the skill folder to `<home>/settings.yml` and fill it in.
+Read `<home>/settings.yml` before step 1. If it does not exist, stop. Tell the owner to copy `settings.example.yml` from the skill folder to `<home>/settings.yml` and fill it in. If `--home` prints a note about `~/assessments/settings.yml`, that file is from an older release and belongs to the project it names: show the note to the owner. Never read it for another project.
 
 **The tracker** is the project's `.claude/tracker.md`. It says how to read a card on this project's tracker. If the file is missing, stop and tell the owner to run `/harness:init --tracker <name>`. If it has no **Read** line, it comes from an earlier release: tell the owner to copy the Read and Attach lines from `trackers/<name>.md` in the harness plugin, and stop.
 
@@ -61,6 +61,8 @@ Read. Do no deep work yet.
 3. Search for pull requests that name those tickets, in each app. Write "none" if none exist.
 4. Download the attachments into a new, empty folder: `<dir>/attachments/`. Look at each one.
 5. Open the architecture docs of each app that the ticket can touch.
+
+`ticket` is the key alone, the same as `ticket.key` in `assessment.json`: no title. A key holds only letters, digits, dots, dashes and underscores. Write a number from a tracker such as Fizzy as `PREFIX-<number>`: "Fizzy #1805" is `FIZZY-1805`.
 
 ```bash
 <skill>/bin/assess_step --dir <dir> first_look ticket="ABC-1234" linked_tickets="..." \

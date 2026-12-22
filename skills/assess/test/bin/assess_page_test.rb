@@ -34,6 +34,13 @@ describe("bin/assess_page") do
       html.sub(%r{<style>.*?</style>}m, "").gsub(/<[^>]+>/, " ").squeeze(" ")
     end
 
+    it "escapes a space and a # in the path it hands Chrome" do
+      page = Assess::AssessmentPage.new(Assess::Assessment.new(data))
+
+      assert_equal("file:///notes/My%20Vault/FIZZY-1805/a%23b-assessment.html",
+                   page.send(:file_url, "/notes/My Vault/FIZZY-1805/a#b-assessment.html"))
+    end
+
     it "highlights exactly one kind of request, the one in the data" do
       assert_equal([["Adds something new"]], html.scan(%r{<span class="on">([^<]+)</span>}))
     end

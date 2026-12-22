@@ -105,6 +105,12 @@ describe(Assess::AssessChecklist) do
     it "refuses a step it does not know" do
       refusal(/unknown step "vibes"/) { checklist.complete!("vibes", {}) }
     end
+
+    it "refuses a ticket title in place of the key, and shows how to write a Fizzy key" do
+      refusal(/"Fizzy #1805 Kentucky legislation feed" is not a ticket key.*"Fizzy #1805" is FIZZY-1805/) do
+        checklist.complete!("first_look", first_look.merge("ticket" => "Fizzy #1805 Kentucky legislation feed"))
+      end
+    end
   end
 
   # Step 4 is checked, not reported: the script reads the data file and counts the sheets itself.
@@ -133,6 +139,14 @@ describe(Assess::AssessChecklist) do
       File.utime(Time.now - 60, Time.now - 60, File.join(dir, "DS-0000-assessment.pdf"))
 
       refusal(%r{older than assessment.json. Run bin/assess_page again}) { checklist.complete!("write_page", {}) }
+    end
+
+    it "is refused when assessment.json is for another ticket than first_look" do
+      write_page_files
+      data = JSON.parse(File.read(fixture)).tap { |hash| hash["ticket"]["key"] = "DS-0009" }
+      File.write(File.join(dir, "assessment.json"), JSON.generate(data))
+
+      refusal(/assessment.json is for DS-0009, but first_look is for DS-0000/) { checklist.complete!("write_page", {}) }
     end
 
     it "records what it checked" do

@@ -70,13 +70,21 @@ Assessing a card again adds a folder and keeps the old ones, so you can read how
 `bin/assess_page` prints the page again from any record's data. Several sessions can record at once:
 no two recordings write the same file.
 
-The home folder is `~/assessments/` unless `ASSESS_HOME` names another. To keep a project's
-assessments in its notes folder, set it for yourself in that project's `.claude/settings.local.json`,
-which git ignores:
+Each project has its own home folder, so one project's settings never steer an assessment of another.
+`bin/assess_step --home`, run from the project, prints it. The home is, in order:
 
-```json
-{ "env": { "ASSESS_HOME": "~/path/to/your/notes/<project>/assessments" } }
-```
+1. the folder `ASSESS_HOME` names. To keep your own assessments in a notes folder, set it in the
+   project's `.claude/settings.local.json`, which git ignores:
+   `{ "env": { "ASSESS_HOME": "~/path/to/your/notes/<project>/assessments" } }`;
+2. `~/assessments/<project>/`, where `<project>` is the name of the repo's folder. A worktree uses the
+   main checkout's name.
+
+**Upgrading from an older release:** older releases kept one `~/assessments/settings.yml` for every
+project. It is no longer read. Move it, and `core-areas.md`, into `~/assessments/<project>/` for the
+project they describe.
+
+Ticket keys name folders and files, so a key holds only letters, digits, dots, dashes and underscores.
+Write a Fizzy number as `FIZZY-1805`, not "Fizzy #1805".
 
 ## The proof next to the card
 

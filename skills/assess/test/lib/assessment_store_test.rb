@@ -77,8 +77,8 @@ describe(Assess::AssessmentStore) do
     it "refuses a ticket key that would name a folder outside the store" do
       data["ticket"]["key"] = "../DS-0000"
 
-      error = assert_raises(Assess::AssessmentStore::Error) { store.record(project: "acme", assessment: assessment) }
-      assert_match(/cannot name a folder/, error.message)
+      error = assert_raises(Assess::Assessment::Invalid) { store.record(project: "acme", assessment: assessment) }
+      assert_match(/key "\.\.\/DS-0000" must be letters, digits, dots, dashes or underscores/, error.message)
       refute(File.exist?(File.join(dir, "DS-0000")), "a folder was written outside the store")
     end
 
@@ -155,7 +155,7 @@ describe(Assess::AssessmentStore) do
 
   describe "the store path" do
     it "is the home folder when the variable is not set" do
-      assert_equal(File.expand_path("~/assessments"), Assess::AssessmentStore.path({}))
+      assert_equal(Assess::Home.dir({}), Assess::AssessmentStore.path({}))
     end
 
     it "follows the home folder that ASSESS_HOME names" do
