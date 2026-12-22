@@ -852,7 +852,7 @@ NUDGE="$(jq -r '.hookSpecificOutput.additionalContext' <<< "$NUDGE_OUT" 2>/dev/n
 # Every guardrails playbook needs its trigger in the nudge; a new playbook fails here until added.
 declare -A TRIGGER=([CODE]="first file edit" [DEBUG]="failed command" [VERIFY]="before claiming" [TRAPS]="language trap"
                     [RUNTIME]="code path live" [MECHANISM]="external system" [PRECEDENT]="existing code as the pattern"
-                    [SCOPE]="beyond the ask")
+                    [SCOPE]="beyond the ask" [SECURITY]="security-sensitive code")
 for f in "$HERE/../skills/guardrails/references/"*.md; do
   p="$(basename "$f" .md)"
   if [ -z "${TRIGGER[$p]:-}" ]; then no "nudge: playbook $p has no trigger mapped — add it to skill_nudge.sh and this test"

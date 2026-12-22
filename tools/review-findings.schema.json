@@ -58,10 +58,11 @@
         "properties": {
           "file": { "type": "string", "description": "Repo-relative path of the finding." },
           "line": { "type": "integer", "minimum": 1, "description": "1-indexed new-file line, must fall in a changed hunk of the diff." },
-          "severity": { "type": "string", "enum": ["critical", "improvement"] },
-          "category": { "type": "string", "description": "Short kebab-case slug, e.g. correctness, n+1, authorization, operator-task." },
+          "severity": { "type": "string", "enum": ["critical", "improvement"], "description": "critical blocks the commit. Any exploitable security finding is critical." },
+          "category": { "type": "string", "description": "Short kebab-case slug, e.g. correctness, security, complexity, n+1, operator-task." },
           "summary": { "type": "string", "description": "One-sentence statement of the defect." },
           "failure_scenario": { "type": "string", "description": "Concrete inputs/state -> wrong output/crash. The evidence the finding is real." },
+          "suggested_fix": { "type": "string", "description": "The change the reviewer would make, in a line or two, so the engineer can decide before anything is fixed." },
           "evidence": { "type": "string", "description": "For a structural claim, the ground-truth introspection run (bin/rails runner / rails-mcp / schema); otherwise the quoted code or reasoning." }
         }
       }

@@ -34,14 +34,20 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
    catalog, and the instruction to review blind. Do NOT pass the story, the card, the conversation, the
    plan, or what the change was "supposed" to do. Tell it explicitly: judge whether the change is
    correct on its own terms; every finding must cite `file:line` in the diff and a concrete failure
-   scenario; state plainly when there are no critical issues.
+   scenario; state plainly when there are no critical issues. Tell it to check three things:
+   - **Correctness:** does it do what the code says it does, on real inputs?
+   - **Security:** the questions in `${CLAUDE_PLUGIN_ROOT}/skills/guardrails/references/SECURITY.md`
+     (hand it that file). Anything someone could exploit is `critical`, category `security`.
+   - **Needless complexity:** branches, layers, options, or helpers the change doesn't need. Category
+     `complexity`, with the simpler version in `suggested_fix`. Severity `improvement` unless it hides a bug.
 
    Tell it to **end with one JSON object as its final message**, conforming to
    `${CLAUDE_PLUGIN_ROOT}/tools/review-findings.schema.json`:
    - `verdict`: `pass` (no critical findings) or `changes-requested`.
    - `findings[]`: each with `file`, `line` (a line in the diff), `severity` (`critical`|`improvement`),
-     `category`, `summary`, `failure_scenario`, and `evidence` (for a structural claim, the ground-truth
-     introspection it ran, e.g. `bin/rails runner`, never a partial-read guess).
+     `category`, `summary`, `failure_scenario`, `suggested_fix` (one or two lines: the change it would
+     make), and `evidence` (for a structural claim, the ground-truth introspection it ran, e.g.
+     `bin/rails runner`, never a partial-read guess).
 
    It leaves out `diff_sha` and `base`; the hook adds them.
 3. **Don't write the artifact.** The hook records it when the reviewer finishes. Never create, edit, or
@@ -53,7 +59,8 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
 
 ## Rounds: fix criticals, defer the rest, stop at two
 A review loop that fixes everything it's told can run for thousands of lines. The rules:
-- **Fix critical findings only.** Leave `improvement` findings alone in this change. List each one in the
+- **Fix critical findings only.** Security findings are always critical. A `complexity` finding whose
+  fix only removes code may be fixed now too. Leave other `improvement` findings alone in this change. List each one in the
   PR body under "Found but not fixed" (file, line, summary), and file it in the project's tracker if it
   has one. A later change picks it up.
 - **Round 2 is a fresh reviewer**, not the round-1 reviewer continued. Give it the current diff, blind as
