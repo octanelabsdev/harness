@@ -158,5 +158,12 @@ fresh tracker-local-scope; git -C "$APP" init -q; printf '# App\n' > "$APP/CLAUD
 out="$(install --local)"
 [ ! -e "$APP/GLOSSARY.md" ] && [ "$(grep -c GLOSSARY "$APP/CLAUDE.md")" = 0 ] && ok "--local touches no committed project file" || no "--local wrote GLOSSARY.md or CLAUDE.md"
 
+echo "components:"
+fresh components
+install > /dev/null
+[ "$(jq -r '.components.review_gate' "$APP/.claude/harness.json")" = true ] && ok "a default install turns the review gate on" || no "review_gate not on by default: $(jq -c .components "$APP/.claude/harness.json")"
+install --components verification_gate > /dev/null
+[ "$(jq -r '.components.review_gate' "$APP/.claude/harness.json")" = false ] && ok "an explicit --components list is taken as written" || no "--components list overridden: $(jq -c .components "$APP/.claude/harness.json")"
+
 echo
 if [ "$fail" = 0 ]; then echo "OK: install tests passed ($pass)."; else echo "FAIL: $fail install test(s) failed ($pass passed)." >&2; exit 1; fi

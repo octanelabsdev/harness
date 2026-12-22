@@ -30,7 +30,7 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
    commit it is measured against, and capture the diff itself (`git diff HEAD` plus untracked files,
    excluding `.claude/`).
 2. **Delegate to the configured reviewer, BLIND.** Spawn your project's reviewer agent (Rails ->
-   `dhh-code-reviewer`) in a fresh context and hand it ONLY: the diff, the review rules / failure
+   `dhh-code-reviewer`; with none in `.claude/agents/`, a general-purpose subagent) in a fresh context and hand it ONLY: the diff, the review rules / failure
    catalog, and the instruction to review blind. Do NOT pass the story, the card, the conversation, the
    plan, or what the change was "supposed" to do. Tell it explicitly: judge whether the change is
    correct on its own terms; every finding must cite `file:line` in the diff and a concrete failure

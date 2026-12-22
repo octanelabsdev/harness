@@ -92,7 +92,7 @@ else
     fi
   fi
   if [ "$(hcfg '.components."review_gate"' 'false')" = "true" ]; then
-    if [ -d .claude/agents ] && ls .claude/agents/*.md >/dev/null 2>&1; then ok "review_gate on + a reviewer agent is present"; else bad "review_gate on but no reviewer in .claude/agents (BYO a reviewer)"; fi
+    if [ -d .claude/agents ] && ls .claude/agents/*.md >/dev/null 2>&1; then ok "review_gate on + a reviewer agent is present"; else note "review_gate on with no agent in .claude/agents: blind-review uses a general-purpose reviewer"; fi
   fi
   # A user-scope MCP server (rails-mcp-server). Fall back to the stack preset so installs from before
   # the stack declared it are checked too.

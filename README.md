@@ -54,8 +54,8 @@ The harness ships **zero agents**. Bring your own — or use an example bundle l
   (`${CLAUDE_PLUGIN_ROOT}`), config-driven (the three informational hooks default on, and
   `context_warning` warns once each at 100K, 150K and 250K tokens of context; the enforcing
   gates default off — when on, the pipeline gate warns, the verification gate blocks on a failing
-  `test_command`, the commit gate follows it, and its opt-in `review_gate` blocks unless a verified
-  blind-review artifact exists; the guardrails gate is on by default).
+  `test_command`, the commit gate follows it, and `review_gate` (on for new installs) blocks unless a verified
+  blind-review artifact exists; the commit gate's secrets check runs even with the other gates off; the guardrails gate is on by default).
 - **Commands** (`commands/`) — `/harness:init` ((re)configure a project via the installer),
   `/harness:agents` (bring your stack's agent bundle into `.claude/agents/`), `/harness:status`
   (inventory of what's loaded/configured), `/harness:doctor` (health check — exits non-zero on a gap),

@@ -37,7 +37,7 @@ Run with no flags and it prompts for:
 ./install.sh [TARGET]
   --stack NAME          rails | node | python | go | generic | <path-to-custom.json>
   --components LIST     comma list of: session_banner,skill_nudge,context_warning,verification_gate,
-                        pipeline_gate,review_gate  (default: the first five; review_gate is opt-in)
+                        pipeline_gate,review_gate  (default: all six)
   --local               enablement/config in settings.local.json (just you) instead of committed settings.json
   --no-plugin           only write .claude/harness.json; don't touch settings
   --ref REF             pin the marketplace to this tag/branch (default: v<plugin.json version>)

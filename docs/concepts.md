@@ -96,7 +96,7 @@ with `touch .claude/.pipeline-block` where drift proves costly, and downgrade th
 warn-only with `.claude/.verification-warn` while rolling out. The real lever isn't the gate — it's
 making the right path (the PM pipeline) the path of least resistance, so the gate rarely fires.
 
-The **review gate** (opt-in `components.review_gate`) is the judgment layer done honestly: a Stop hook
+The **review gate** (`components.review_gate`, on for new installs) is the judgment layer done honestly: a Stop hook
 can't run a reviewer, so instead of trusting "I reviewed it," it requires a **blind-review artifact** for
 the exact current diff. A SubagentStop hook records it from the reviewer's own final message, and
 `tools/review_verify.sh` checks it against the recorder's stamp and the diff. A finding must cite a
