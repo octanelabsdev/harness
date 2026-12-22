@@ -8,7 +8,7 @@
 # base and names the reviewer's transcript, which review_verify.sh checks the review against. The stamp
 # is also written beside that transcript, so it can't be moved onto a later diff from inside the repo.
 # A review with criteria is the spec pass; one without is the code review. A continued reviewer
-# (SendMessage) fires this again, so each round replaces the last, and each is logged in rounds.jsonl.
+# (SendMessage) fires this again, so each round replaces the last.
 #
 # Never blocks: anything unexpected exits 0 and the gate reports the missing review instead.
 set -uo pipefail
@@ -36,7 +36,4 @@ jq -n --argjson r "$review" --arg sha "$sha" --arg base "$base" --arg t "$transc
   '$r + {diff_sha: $sha, base: $base,
          recorded_by: {agent_type: $type, agent_id: $id, transcript: $t, recorded_at: $at}}' \
   > ".claude/.review/$kind.json.tmp" && mv ".claude/.review/$kind.json.tmp" ".claude/.review/$kind.json"
-# One line per round, which the gate counts (review_verify.sh --rounds) to stop the review loop at its cap.
-jq -nc --arg k "$kind" --arg base "$base" --arg t "$transcript" --arg r "$review" \
-  '{kind: $k, base: $base, transcript: $t, review: $r}' >> .claude/.review/rounds.jsonl
 exit 0

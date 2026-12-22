@@ -98,7 +98,10 @@ verification gate verifies the result. Your reviewer (BYO — Rails ships `dhh-c
   rationalize the mistake). It may still read the full files and query ground truth.
 - **Emit structured findings** conforming to `${CLAUDE_PLUGIN_ROOT}/tools/review-findings.schema.json`:
   a `verdict` (`pass` | `changes-requested`) and `findings[]` with `file`, `line` (a line in the diff),
-  `severity` (`critical` | `improvement`), `category`, `summary`, `failure_scenario`, and `evidence`.
+  `severity` (`critical` | `improvement`), `category`, `summary`, `failure_scenario`, `suggested_fix`,
+  and `evidence`.
+- **Check correctness, security, and needless complexity.** Security uses the guardrails `SECURITY`
+  playbook; anything exploitable is `critical`. Complexity findings carry the simpler version.
   Return it as the JSON of your **final message**: the harness's SubagentStop hook records it to
   `.claude/.review/current.json`. Don't write that file; nobody else should either.
 - **Cite real diff lines + concrete failure scenarios.** `tools/review_verify.sh` rejects the artifact

@@ -4,8 +4,8 @@
 # When a turn ends with implementation code changed (per the stack profile's impl_dirs), it RUNS the
 # project's canonical test_command and BLOCKS if it fails — a red test is a fact, not a judgment, so
 # it is safe to block on. It also reminds (advisory) when a UI/impl change shipped without an
-# operator-journey test, and tells the user once per base when the change is big enough to split. Inert unless components.verification_gate is true in .claude/harness.json; a
-# git repo with no harness.json runs it warn-only from the detected stack preset.
+# operator-journey test, and tells the user once per base when the change is big enough to split.
+# Inert unless components.verification_gate is true in .claude/harness.json; a git repo with no harness.json runs it warn-only from the detected stack preset.
 #
 # Enforcement posture: a test_command failure BLOCKS by default (locked decision — Layer-0 checks are
 # deterministic). Adopters rolling out gradually can downgrade to warn-only by creating
@@ -129,23 +129,17 @@ fi
 # from the reviewer and verified against it. review_verify.sh exits 0=pass, 1=changes-requested,
 # 2=missing/invalid, 3=stale; spec_verify.rb answers the same way for the spec pass.
 #
-# Review rounds are capped. Once the hook has recorded REVIEW_MAX_ROUNDS reviews of this work and the
-# latest still asks for changes or is stale, the gate stops sending the agent back for another round and
-# hands the call to a person instead. The commit gate still refuses the commit, so in auto mode the loop
-# ends without the code shipping.
-REVIEW_MAX_ROUNDS=2
-needs_human=""
-gate_review() { # gate_review <kind> <what> <exit code> <output>
-  local rounds
-  [ "$3" = 0 ] && return 0
-  if [ "$3" = 1 ] || [ "$3" = 3 ]; then
-    rounds="$(bash "$HERE/../tools/review_verify.sh" --rounds "$1" 2>/dev/null || true)"
-    if [ "${rounds:-0}" -ge "$REVIEW_MAX_ROUNDS" ]; then
-      needs_human+="$2 review — still not passing after $rounds rounds:"$'\n'"$4"$'\n'
-      return 0
-    fi
+# A review that asks for changes ends the turn and goes to the engineer, who picks what gets fixed. The
+# agent never fixes on its own from here, so there is no review loop to cap. The commit gate refuses the
+# commit until a review passes, in auto mode too. A missing or stale review still sends the agent back.
+review_asks=""
+gate_review() { # gate_review <what> <exit code> <output>
+  [ "$2" = 0 ] && return 0
+  if [ "$2" = 1 ]; then
+    review_asks+="$1 review:"$'\n'"$3"$'\n'
+    return 0
   fi
-  { echo "VERIFICATION GATE — $2 review not satisfied for the current diff:"; printf '%s\n' "$4"; } >&2
+  { echo "VERIFICATION GATE — $1 review not satisfied for the current diff:"; printf '%s\n' "$3"; } >&2
   if harness_verification_warn; then
     echo "(warn-only — .claude/.verification-warn is present or the repo has no harness.json; not blocking.)" >&2
     return 0
@@ -156,7 +150,7 @@ if [ "$review_gate" = "true" ]; then
   rv="$HERE/../tools/review_verify.sh"
   if [ -f "$rv" ]; then
     rc=0; rv_out="$(bash "$rv" 2>&1)" || rc=$?
-    gate_review current code "$rc" "$rv_out"
+    gate_review code "$rc" "$rv_out"
   fi
   # With a current story, a second blind pass checks the diff against the card's acceptance criteria. It
   # is its own report (.claude/.review/spec.json), verified apart from the code review, never merged into it.
@@ -166,16 +160,16 @@ if [ "$review_gate" = "true" ]; then
       echo "VERIFICATION GATE (advisory): spec review not checked — ruby is not on PATH." >&2
     else
       rc=0; sv_out="$(ruby "$sv" .claude/current-story.yaml 2>&1)" || rc=$?
-      gate_review spec spec "$rc" "$sv_out"
+      gate_review spec "$rc" "$sv_out"
     fi
   fi
 fi
 
 user_msg=""
-if [ -n "$needs_human" ]; then
-  user_msg="REVIEW NEEDS A HUMAN — the review loop stopped at its cap of $REVIEW_MAX_ROUNDS rounds.
-$needs_human
-Commits stay blocked until you decide: fix the critical findings and run one more review, or accept the risk for this repo (touch .claude/.verification-warn)."
+if [ -n "$review_asks" ]; then
+  user_msg="REVIEW ASKS FOR CHANGES — the agent stopped so you can choose what to fix.
+$review_asks
+Reply with the findings to fix (for example \"fix 1 and 3\"). Commits stay blocked until a review passes, or until you accept the risk for this repo (touch .claude/.verification-warn)."
 fi
 if [ -n "$split_note" ]; then
   user_msg="${user_msg:+$user_msg$'\n\n'}$split_note"

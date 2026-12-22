@@ -190,4 +190,4 @@ clean-tree check. To share one with the team (for example `.pipeline-block`), co
 - `.claude/.small-fix` — declares independent small work that bypasses the pipeline gate.
 - `.claude/.pipeline-block` — promotes the pipeline gate from warn to **block** for this repo.
 - `.claude/.verification-warn` — downgrades the verification gate from **block** to warn-only for this repo.
-- `.claude/.review/current.json` — the blind-review findings artifact (written by the `review_record` SubagentStop hook from the reviewer's report, never by hand; verified by `tools/review_verify.sh`; required when `review_gate` is on). `spec.json` beside it is the spec pass, and `rounds.jsonl` logs each review round for the two-round cap.
+- `.claude/.review/current.json` — the blind-review findings artifact (written by the `review_record` SubagentStop hook from the reviewer's report, never by hand; verified by `tools/review_verify.sh`; required when `review_gate` is on). `spec.json` beside it is the spec pass.

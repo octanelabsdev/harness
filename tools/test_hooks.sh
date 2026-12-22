@@ -157,6 +157,11 @@ rm -rf "$R"
 
 # ---- verification_gate (Stop) ----
 echo "verification_gate:"
+stop_all() { # stop_all <repo> -> RC, OUT (stderr), MSG (the systemMessage shown to the user)
+  local o; o="$(mktemp "${TMPDIR:-/tmp}/harness-gateout.XXXXXX")"
+  OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1 >"$o")"; RC=$?
+  MSG="$(jq -r '.systemMessage // empty' "$o" 2>/dev/null)"; rm -f "$o"
+}
 run_stop() { # run_stop <repo> <stop_hook_active bool> -> sets RC (exit code), OUT (stderr)
   OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<EOF 2>&1 1>/dev/null
 {"stop_hook_active":$2}
@@ -539,10 +544,11 @@ run_stop "$R" false
 [ "$RC" = 2 ] && ok "review_gate on + missing artifact -> blocks" || no "review missing: expected 2, got $RC"
 rm -rf "$R"
 
-# review_gate on + changes-requested (critical) -> block
-setup_review_repo; write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/foo.rb\",\"line\":1,\"severity\":\"critical\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
-run_stop "$R" false
-[ "$RC" = 2 ] && ok "review_gate on + changes-requested -> blocks" || no "review changes: expected 2, got $RC"
+# review_gate on + changes-requested -> the turn ends and the engineer sees each finding with its fix
+setup_review_repo; write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/foo.rb\",\"line\":1,\"severity\":\"critical\",\"category\":\"security\",\"summary\":\"bug\",\"failure_scenario\":\"crash\",\"suggested_fix\":\"scope the find to the user\"}]}"
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"REVIEW ASKS FOR CHANGES"* ]] && [[ "$MSG" == *"1. [critical/security] lib/foo.rb:1 bug"* ]] && [[ "$MSG" == *"fix: scope the find to the user"* ]] \
+  && ok "a review asking for changes stops the agent and shows the engineer each finding with its suggested fix" || no "review handoff: rc=$RC msg=$MSG"
 rm -rf "$R"
 
 # anti-fake: finding cites a line not in the diff -> invalid -> block
@@ -551,8 +557,8 @@ run_stop "$R" false
 [ "$RC" = 2 ] && ok "review_gate on + finding cites non-diff line -> blocks (anti-fake)" || no "review antifake: expected 2, got $RC"
 rm -rf "$R"
 
-# review_gate on + changes-requested + .verification-warn -> downgrade (allow)
-setup_review_repo; write_art "$R" "{\"diff_sha\":\"$SHA\",\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/foo.rb\",\"line\":1,\"severity\":\"critical\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
+# review_gate on + missing review + .verification-warn -> downgrade (allow)
+setup_review_repo
 touch "$R/.claude/.verification-warn"
 run_stop "$R" false
 [ "$RC" = 0 ] && ok "review_gate + .verification-warn -> warn only (allow)" || no "review warn: expected 0, got $RC"
@@ -591,8 +597,8 @@ run_stop "$R" false
 rm -rf "$R"
 
 spec_ready; write_spec "$R" "$(spec_json changes-requested "$(crit 0 met),$(crit 1 unmet '')")"
-run_stop "$R" false
-[ "$RC" = 2 ] && grep -q "criterion 1" <<< "$OUT" && ok "an unmet criterion -> blocks, naming it" || no "spec unmet: expected 2, got $RC: $OUT"
+stop_all "$R"
+[ "$RC" = 0 ] && [[ "$MSG" == *"criterion 1 unmet"* ]] && ok "an unmet criterion -> the engineer is shown it" || no "spec unmet: rc=$RC msg=$MSG"
 rm -rf "$R"
 
 spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met)")"
@@ -770,51 +776,21 @@ verify "$R"; rc=$?
 [ "$rc" = 2 ] && [[ "$VOUT" == *"not a subagent transcript"* ]] && ok "recorded_by pointing outside a subagent transcript is refused" || no "bad transcript path: rc=$rc $VOUT"
 rm -rf "$R"
 
-# ---- review rounds: the loop stops at its cap and hands the call to a person ----
-echo "review rounds:"
-stop_all() { # stop_all <repo> -> RC, OUT (stderr), MSG (the systemMessage shown to the user)
-  local o; o="$(mktemp "${TMPDIR:-/tmp}/harness-gateout.XXXXXX")"
-  OUT="$(CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1 >"$o")"; RC=$?
-  MSG="$(jq -r '.systemMessage // empty' "$o" 2>/dev/null)"; rm -f "$o"
-}
-rounds() { (cd "$1" && bash "$VER" --rounds "${2:-current}"); }
+# ---- after a review asks for changes: the engineer is in the loop ----
+echo "review handoff:"
 CR="{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
 
 setup_review_repo; rec "$R" "$CR"
 stop_all "$R"
-[ "$RC" = 2 ] && [ -z "$MSG" ] && [ "$(rounds "$R")" = 1 ] && ok "round 1 asks for changes -> blocks, the agent fixes and re-reviews" || no "round 1: rc=$RC rounds=$(rounds "$R") msg=$MSG"
-rec "$R" "$CR"
-stop_all "$R"
-[ "$RC" = 0 ] && [[ "$MSG" == *"REVIEW NEEDS A HUMAN"* ]] && [[ "$MSG" == *"bug"* ]] \
-  && ok "round 2 still asks for changes -> the gate stops looping and tells the user, naming the finding" || no "round 2 cap: rc=$RC msg=$MSG"
 OUT="$(TMPDIR="${TMPDIR:-/tmp}" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< "$(jq -nc --arg d "$R" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:"git commit -am x"},cwd:$d}')")"
-[ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<< "$OUT" 2>/dev/null)" = deny ] && ok "at the cap the commit is still refused, so auto mode can't ship the open finding" || no "commit after cap not denied: $OUT"
-rm -rf "$R"
-
-setup_review_repo; rec "$R" "$CR"; rec "$R" '{"verdict":"pass","findings":[]}'; printf 'x = 3\n' > "$R/lib/foo.rb"
+[ "$RC" = 0 ] && [ "$(jq -r '.hookSpecificOutput.permissionDecision // ""' <<< "$OUT" 2>/dev/null)" = deny ] \
+  && ok "while findings are open the commit is refused, so auto mode can't ship them" || no "commit with open findings: rc=$RC out=$OUT"
+printf 'x = 2\n' > "$R/lib/foo.rb"
 stop_all "$R"
-[ "$RC" = 0 ] && [[ "$MSG" == *"after 2 rounds"* ]] && ok "an edit after the 2nd round's pass -> no 3rd round forced; the user decides" || no "stale at cap: rc=$RC msg=$MSG"
-rm -rf "$R"
-
-setup_review_repo; rec "$R" "$CR"
-l="$(tail -1 "$R/.claude/.review/rounds.jsonl")"; printf '%s\n%s\n' "$l" "$l" >> "$R/.claude/.review/rounds.jsonl"
+[ "$RC" = 2 ] && [[ "$OUT" == *stale* ]] && [ -z "$MSG" ] && ok "after the engineer's chosen fix, the old review is stale and the agent must re-review" || no "fix then stale: rc=$RC msg=$MSG"
+rec "$R" '{"verdict":"pass","findings":[]}'
 stop_all "$R"
-[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "the same reviewer report logged twice counts as one round" || no "duplicate rounds: rounds=$(rounds "$R") rc=$RC"
-rm -rf "$R"
-
-setup_review_repo; rec "$R" "$CR"; rec "$R" "$CR"
-git -C "$R" add -A; git -C "$R" commit -qm reviewed; printf 'y = 1\n' > "$R/lib/bar.rb"; rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[{\"file\":\"lib/bar.rb\",\"line\":1,\"severity\":\"critical\",\"category\":\"c\",\"summary\":\"bug\",\"failure_scenario\":\"crash\"}]}"
-stop_all "$R"
-[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "new work on a new base starts again at round 1" || no "new base: rounds=$(rounds "$R") rc=$RC"
-rm -rf "$R"
-
-setup_review_repo; spec_card; rec "$R" '{"verdict":"pass","findings":[]}'
-SPEC_CR="{\"verdict\":\"changes-requested\",\"findings\":[],\"criteria\":[$(crit 0 met),$(crit 1 unmet '')]}"
-rec "$R" "$SPEC_CR" general-purpose
-stop_all "$R"; rc1=$RC
-rec "$R" "$SPEC_CR" general-purpose
-stop_all "$R"
-[ "$rc1" = 2 ] && [ "$RC" = 0 ] && [[ "$MSG" == *"spec review"* ]] && ok "the spec pass has the same cap" || no "spec cap: rc1=$rc1 rc=$RC msg=$MSG"
+[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "a fresh passing review lets the turn end quietly" || no "re-review pass: rc=$RC msg=$MSG"
 rm -rf "$R"
 
 # ---- large change: the gate suggests a split, once per base, and never blocks ----
@@ -852,7 +828,7 @@ NUDGE="$(jq -r '.hookSpecificOutput.additionalContext' <<< "$NUDGE_OUT" 2>/dev/n
 # Every guardrails playbook needs its trigger in the nudge; a new playbook fails here until added.
 declare -A TRIGGER=([CODE]="first file edit" [DEBUG]="failed command" [VERIFY]="before claiming" [TRAPS]="language trap"
                     [RUNTIME]="code path live" [MECHANISM]="external system" [PRECEDENT]="existing code as the pattern"
-                    [SCOPE]="beyond the ask")
+                    [SCOPE]="beyond the ask" [SECURITY]="security-sensitive code")
 for f in "$HERE/../skills/guardrails/references/"*.md; do
   p="$(basename "$f" .md)"
   if [ -z "${TRIGGER[$p]:-}" ]; then no "nudge: playbook $p has no trigger mapped — add it to skill_nudge.sh and this test"
@@ -1472,6 +1448,109 @@ cg_pre="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | 
 cg_post="$(jq -r '[.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(test("commit_gate"))] | length' "$HOOKS/hooks.json")"
 [ "$cg_pre" = 1800 ] && [ "$cg_post" = 1 ] && ok "hooks.json routes Bash Pre/PostToolUse to the gate, with room to run the suite" || no "commit_gate routing: pre timeout=$cg_pre post=$cg_post"
 rm -rf "$R" "$CG_TMP"
+
+# ---- commit_gate: a commit that adds a secret is refused, with or without gitleaks ----
+echo "commit_gate secrets:"
+SK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-sktest.XXXXXX")"
+mkdir -p "$SK_TMP/bin"; ln -s "$(command -v jq)" "$SK_TMP/bin/jq"
+SR="$(mkrepo '{"components":{"verification_gate":true}}')"
+printf 'readme\n' > "$SR/docs/a.md"; git -C "$SR" add -A && git -C "$SR" commit -qm base
+token="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 36)"
+run_sk() { # run_sk <PATH> <command>
+  PATH="$1" TMPDIR="$SK_TMP" CLAUDE_PROJECT_DIR="$SR" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg c "$2" --arg d "$SR" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+}
+scanners=("$SK_TMP/bin:/usr/bin:/bin")
+command -v gitleaks >/dev/null && scanners=("$PATH" "${scanners[@]}")
+for p in "${scanners[@]}"; do
+  [ "$p" = "$PATH" ] && via=gitleaks || via="built-in patterns"
+  printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
+  OUT="$(run_sk "$p" 'git commit -am "docs"')"
+  denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ! grep -qF "$token" <<< "$OUT" &&
+    ok "($via) a docs-only commit that adds a token is refused, naming the file but not the token" || no "($via) token commit: $OUT"
+  git -C "$SR" checkout -q -- docs/a.md
+  body="$(LC_ALL=C tr -dc 'A-Za-z0-9+/' < /dev/urandom | head -c 64)"
+  printf '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" "$body" "-----END RSA PRIVATE KEY""-----" > "$SR/deploy.pem"
+  OUT="$(run_sk "$p" 'git add -A && git commit -m "add key"')"
+  denied "$OUT" && grep -q "deploy.pem" <<< "$OUT" && ok "($via) a new untracked file holding a private key is refused" || no "($via) untracked key: $OUT"
+  rm -f "$SR/deploy.pem"
+  printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"
+  OUT="$(run_sk "$p" 'git commit -am "fixture"')"
+  [ -z "$OUT" ] && ok "($via) a line marked gitleaks:allow passes" || no "($via) gitleaks:allow refused: $OUT"
+  git -C "$SR" checkout -q -- docs/a.md
+done
+printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"; git -C "$SR" commit -qam fixture
+sed -i.bak '/gitleaks:allow/d' "$SR/docs/a.md"; rm -f "$SR/docs/a.md.bak"
+OUT="$(run_sk "${scanners[0]}" 'git commit -am "remove the token"')"
+[ -z "$OUT" ] && ok "a commit that removes a secret isn't refused" || no "removal refused: $OUT"
+touch "$SR/.claude/.verification-warn"; printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
+OUT="$(run_sk "${scanners[0]}" 'git commit -am "x"')"
+! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades the secrets check to a warning" || no "secrets warn mode: $OUT"
+command -v gitleaks >/dev/null || echo "  (gitleaks is not installed: only the built-in patterns were tested)"
+rm -rf "$SK_TMP" "$SR"
+
+# ---- commit_gate: the stack's security scanners run on the commit that touches what they check ----
+echo "commit_gate security scans:"
+SC_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-sctest.XXXXXX")"; mkdir -p "$SC_TMP/bin"
+stub() { # stub <path> <name>: logs its call, fails while $SC_TMP/fail-<name> exists
+  printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/calls"\n[ -f "%s/fail-%s" ] && { echo "%s found: SQL injection in app/x.rb"; exit 3; }\nexit 0\n' \
+    "$2" "$SC_TMP" "$SC_TMP" "$2" "$2" > "$1"; chmod +x "$1"
+}
+for t in npm bandit pip-audit govulncheck; do stub "$SC_TMP/bin/$t" "$t"; done
+called() { grep -q "^$1" "$SC_TMP/calls" 2>/dev/null; }
+run_sc() { # run_sc <repo> <command>
+  : > "$SC_TMP/calls"
+  PATH="$SC_TMP/bin:$PATH" TMPDIR="$SC_TMP" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg c "$2" --arg d "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+}
+RR="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"rails","impl_dirs":["app"],"test_command":"true"}}')"
+mkdir -p "$RR/bin" "$RR/config"; stub "$RR/bin/brakeman" brakeman; stub "$RR/bin/bundler-audit" bundler-audit
+printf 'gems\n' > "$RR/Gemfile.lock"; git -C "$RR" add -A && git -C "$RR" commit -qm base
+printf 'class X; end\n' > "$RR/app/x.rb"; : > "$SC_TMP/fail-brakeman"
+OUT="$(run_sc "$RR" 'git add -A && git commit -m x')"
+denied "$OUT" && grep -q "bin/brakeman" <<< "$OUT" && grep -q "SQL injection" <<< "$OUT" && ! called bundler-audit &&
+  ok "rails: a brakeman warning on an app change refuses the commit and shows the finding" || no "brakeman deny: $OUT"
+rm -f "$SC_TMP/fail-brakeman"
+OUT="$(run_sc "$RR" 'git add -A && git commit -m x')"
+! denied "$OUT" && called brakeman && ok "rails: a clean brakeman run lets the commit through" || no "clean brakeman: $(cat "$SC_TMP/calls") $OUT"
+rm "$RR/app/x.rb"; printf 'gems v2\n' > "$RR/Gemfile.lock"; : > "$SC_TMP/fail-bundler-audit"
+OUT="$(run_sc "$RR" 'git commit -am deps')"
+denied "$OUT" && grep -q "bin/bundler-audit" <<< "$OUT" && ! called brakeman &&
+  ok "rails: a Gemfile.lock change runs bundler-audit, not brakeman" || no "bundler-audit: $(cat "$SC_TMP/calls") $OUT"
+git -C "$RR" checkout -q -- Gemfile.lock; printf 'notes\n' > "$RR/docs/n.md"
+OUT="$(run_sc "$RR" 'git add -A && git commit -m docs')"
+[ -z "$OUT" ] && [ ! -s "$SC_TMP/calls" ] && ok "rails: a docs-only commit runs no scanner, so an old advisory can't block it" || no "docs commit scanned: $(cat "$SC_TMP/calls") $OUT"
+rm "$RR/docs/n.md"; printf 'class X; end\n' > "$RR/app/x.rb"; : > "$SC_TMP/fail-brakeman"
+jq '.stack.test_command = "bin/ci"' "$RR/.claude/harness.json" > "$SC_TMP/h.json" && cp "$SC_TMP/h.json" "$RR/.claude/harness.json"
+run_sc "$RR" 'git add -A && git commit -m x' > /dev/null
+! called brakeman && ok "rails: with bin/ci as test_command the gate leaves the scans to bin/ci" || no "scanned twice under bin/ci: $(cat "$SC_TMP/calls")"
+rm -rf "$RR"
+
+NR="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"node","impl_dirs":["src"],"test_command":"true"}}')"
+printf '{}\n' > "$NR/package-lock.json"; git -C "$NR" add -A && git -C "$NR" commit -qm base
+printf '{"v":2}\n' > "$NR/package-lock.json"; : > "$SC_TMP/fail-npm"
+OUT="$(run_sc "$NR" 'git commit -am deps')"
+denied "$OUT" && grep -q "^npm audit --audit-level=high" "$SC_TMP/calls" && ok "node: a lockfile change runs npm audit and refuses on a finding" || no "npm audit: $(cat "$SC_TMP/calls") $OUT"
+rm -rf "$NR"
+
+PR2="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"python","impl_dirs":["src","app"],"test_command":"true"}}')"
+mkdir -p "$PR2/src"; printf 'x = 1\n' > "$PR2/src/a.py"; printf 'flask\n' > "$PR2/requirements.txt"
+git -C "$PR2" add -A && git -C "$PR2" commit -qm base
+printf 'x = 2\n' > "$PR2/src/a.py"; printf 'flask==3\n' > "$PR2/requirements.txt"; : > "$SC_TMP/fail-pip-audit"
+OUT="$(run_sc "$PR2" 'git commit -am x')"
+grep -q "^bandit -r -lll src app" "$SC_TMP/calls" && denied "$OUT" && grep -q "pip-audit -r requirements.txt" <<< "$OUT" &&
+  ok "python: bandit scans the impl dirs and pip-audit checks a changed requirements.txt" || no "python scans: $(cat "$SC_TMP/calls") $OUT"
+rm -rf "$PR2"
+
+GR="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"go","impl_dirs":["internal"],"test_command":"true"}}')"
+printf 'module x\n' > "$GR/go.mod"; git -C "$GR" add -A && git -C "$GR" commit -qm base
+printf 'h1:abc\n' > "$GR/go.sum"; : > "$SC_TMP/fail-govulncheck"
+OUT="$(run_sc "$GR" 'git add -A && git commit -m deps')"
+denied "$OUT" && grep -q "govulncheck ./..." <<< "$OUT" && ok "go: a new go.sum runs govulncheck and refuses on a finding" || no "govulncheck: $(cat "$SC_TMP/calls") $OUT"
+touch "$GR/.claude/.verification-warn"
+OUT="$(run_sc "$GR" 'git add -A && git commit -m deps')"
+! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades a scanner finding to a warning" || no "scan warn mode: $OUT"
+rm -rf "$GR" "$SC_TMP"
 
 # ---- commit_gate + verification_gate: a Stop pass carries to the commit; the review must cover the tree ----
 echo "commit_gate handoff and review:"

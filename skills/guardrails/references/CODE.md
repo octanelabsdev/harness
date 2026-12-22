@@ -3,6 +3,10 @@ You are here because you are about to create or modify a repo file — by Edit, 
 
 Cite the ID with one line of evidence when an item fires; skipping a fired item is a violation.
 
+Before the first edit of the task:
+- S1 (from SCOPE). Write the ask in one sentence, then the smallest change that satisfies it. Anything more is a proposal for the user, not code.
+- SEC (from SECURITY). Does the change take input, decide who may see or change something, build a query, command, path, URL or HTML, or handle a secret? Then read `references/SECURITY.md` before writing it.
+
 Before the FIRST edit of each file:
 - C0. Entrypoint check: does the task change something a user or caller sees (a page, a download, an API response, an email, a job's output)? Trace it from the entrypoint (route -> controller/handler -> what that renders or calls) to the code that actually produces it, and paste the chain as `file:line` hops. A ticket, comment, doc, or test saying "X builds this" is a claim, not a trace: a class can be real, tested, and called from somewhere else entirely. Chain doesn't reach the code you were pointed at? Fix the code on the chain and say in your report that the pointer was wrong (MECHANISM M2). The required outcome outranks the suggested location.
 - C1. Read the enclosing function/class plus the import/`require`/`use` block; file under 250 lines -> Read all of it. A Grep snippet is not a Read. Mandatory even for "obvious one-liners". (This is the compressed Hardening Layer iron rule 1 and your global "Edit Integrity" directive.)
