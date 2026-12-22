@@ -80,7 +80,7 @@ When a turn ends with implementation code changed (per `impl_dirs`), it **runs t
 is safe to block on. It also **advises** (never blocks) when a UI/impl change (per `ui_dirs`) shipped
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
 `stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
-10 files or 400 lines against the last commit, new files included; set `stack.split_threshold`), it
+10 files or 400 lines against the last commit, new files included), it
 shows the user a **LARGE CHANGE** note suggesting smaller PRs before the review. The note never blocks
 and shows once per base commit. Inert unless `components.verification_gate` is `true`. A git
 repo with no `harness.json` runs it **warn-only** from the detected stack preset (see
@@ -115,8 +115,8 @@ pass. To run the suite by hand under the same lock: `tools/run_tests.sh -- bin/c
 **Review layer (`components.review_gate`, opt-in, default off).** When on, the same Stop hook also
 requires a **verified blind-review artifact** for the current diff. The harness writes it, not the
 implementer: the review recorder (below) saves the reviewer's own report to `.claude/.review/current.json`.
-`tools/review_verify.sh` refuses the artifact unless its review is word for word in that reviewer's
-transcript with the recorder's stamp, its `diff_sha` matches the current tree, and every finding cites a
+`tools/review_verify.sh` refuses the artifact unless it matches the stamp the recorder wrote beside the
+reviewer's transcript, its `diff_sha` matches the current tree, and every finding cites a
 `file:line` actually in the diff. So a file the implementer writes, rewords, or re-stamps can't satisfy
 it. `verdict: changes-requested` or a missing/stale artifact **blocks**; `.claude/.verification-warn`
 downgrades it.
@@ -139,7 +139,7 @@ only while the reviewed changes are uncommitted. This replaces the old `.claude/
 compared a model-written marker to HEAD and couldn't tell a real review from a claimed one.
 
 **Review rounds are capped at two.** The review recorder logs each round in `.claude/.review/rounds.jsonl`,
-and the gate counts only rounds its stamps back. Once two reviews of the same work (same `base`) are
+one line per reviewer report. Once two reviews of the same work (same `base`) are
 recorded and the latest still asks for changes, or the code changed after it, the Stop gate stops sending
 the agent back. It ends the turn with a **REVIEW NEEDS A HUMAN** message naming the open findings. The
 commit gate still refuses the commit, so in auto mode the loop ends without the code shipping. A person

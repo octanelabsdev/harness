@@ -59,15 +59,13 @@ fi
 # Advisory (never blocks): past the split threshold a change is hard to review well. It goes to the user
 # as a systemMessage, once per base commit, since stderr from a Stop hook that exits 0 reaches no one.
 split_note=""
-split_files="$(hcfg '.stack.split_threshold.files' '10')"; split_lines="$(hcfg '.stack.split_threshold.lines' '400')"
-case "$split_files$split_lines" in *[!0-9]*) split_files=10; split_lines=400 ;; esac
 read -r size_files size_lines < <(harness_diff_size "$repo")
 split_base="$(git rev-parse --verify -q HEAD || echo none)"
 split_marker=.claude/.review/split-advised
-if { [ "$size_files" -gt "$split_files" ] || [ "$size_lines" -gt "$split_lines" ]; } \
+if { [ "$size_files" -gt 10 ] || [ "$size_lines" -gt 400 ]; } \
    && [ "$(cat "$split_marker" 2>/dev/null || true)" != "$split_base" ]; then
   split_files_word=files; [ "$size_files" = 1 ] && split_files_word=file
-  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (the split threshold is more than $split_files files or $split_lines lines). A change this size is hard to review well. Consider splitting it into smaller PRs before the review. To change the threshold, set stack.split_threshold.files and .lines in .claude/harness.json."
+  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than 10 files or 400 lines). A change this size is hard to review well. Consider splitting it into smaller PRs before the review."
 fi
 
 # Layer 0 — run the canonical test_command and BLOCK on failure (deterministic, unfakeable).

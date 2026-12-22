@@ -53,7 +53,6 @@ inert.
     "test_runners": ["make check"],             // optional: more commands that count as a test run
     "test_timeout_sec": 600,                    // optional: kill a gate test run after this long
     "test_lock_wait_sec": 600,                  // optional: how long to wait for another session's run
-    "split_threshold": {"files": 10, "lines": 400}, // optional: past either, the gate suggests a split
     "agents_bundle": {                          // optional: default agent bundle for /harness:agents
       "repo": "octanelabsdev/rails-agents",     //   owner/name slug or git URL
       "glob": ["rails-*.md", "dhh-code-reviewer.md"] // which files in the bundle are agents
@@ -95,9 +94,6 @@ inert.
   test database mid-run. The first kills a run that takes longer; the second is how long to wait for
   another session's run before blocking as UNVERIFIED. Both are trimmed to fit the Stop hook's 1800s
   timeout (see [components.md](components.md)).
-- **`split_threshold`** (optional, default `{"files": 10, "lines": 400}`) — when the uncommitted work
-  has more files or more changed lines than this, the verification gate tells the user once per base
-  commit that a split into smaller PRs would review better. Advice only; it never blocks.
 - **`components`** — the toggleable hooks honor these. `session_banner`, `skill_nudge`, `context_warning` and
   `guardrails_gate` default to **on** unless set to `false` (the guardrails gate denies at most three times per
   context, so it can't wedge a session); the gates (`verification_gate`, `pipeline_gate`, `review_gate`, `assess_gate`) default

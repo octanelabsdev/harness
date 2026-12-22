@@ -17,8 +17,8 @@ harness writes that record, not you.** When a reviewer subagent finishes with it
 final message, the `review_record.sh` SubagentStop hook stamps it with the current `diff_sha` and `base`
 and writes `.claude/.review/current.json` (or `spec.json` for a report with `criteria`).
 `tools/review_verify.sh` then refuses the record if:
-- its verdict and findings aren't word for word in that reviewer's transcript, or its stamp isn't the
-  one the hook made. A file you write, reword, or re-stamp fails here.
+- it doesn't match the stamp the hook wrote beside the reviewer's transcript. A file you write, reword,
+  or re-stamp fails here.
 - its `diff_sha` doesn't match the current tree (measured against `base`, so committing the reviewed
   work keeps it fresh; any further edit makes it stale).
 - a finding cites a `file:line` that isn't in the diff.

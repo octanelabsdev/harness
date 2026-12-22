@@ -504,18 +504,17 @@ setup_review_repo() { # sets globals R (committed base + impl change) and SHA (c
   mkdir -p "$R/lib"; printf 'x = 1\n' > "$R/lib/foo.rb"
   SHA="$(cd "$R" && bash "$VER" --emit-sha)"
 }
-# A review the harness recorded: the review, plus recorded_by naming a reviewer transcript that handed it
-# back. review_record.sh writes this for real; these tests vary the artifact, so they stage both halves.
+# A review the harness recorded: the review, plus recorded_by naming a reviewer transcript with the hook's
+# stamp beside it. review_record.sh writes this for real; these tests vary the artifact, so they stage both.
 TXD="$(mktemp -d "${TMPDIR:-/tmp}/harness-tx.XXXXXX")" && TXD="$TXD/subagents" && mkdir -p "$TXD" \
   || { echo "test_hooks: cannot make a temp folder for reviewer transcripts" >&2; exit 1; }
-reviewer_said() { # reviewer_said <message> -> path of a reviewer transcript whose handback is that message
+reviewer_said() { # reviewer_said -> path of a new reviewer transcript
   local f; f="$(mktemp "$TXD/agent-XXXXXX")" && [ -n "$f" ] && mv "$f" "$f.jsonl" \
     || { echo "reviewer_said: mktemp failed in $TXD" >&2; return 1; }
-  jq -cn --arg m "$1" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$m}}]}}' > "$f.jsonl"
   printf '%s' "$f.jsonl"
 }
 recorded() { # recorded <artifact-json> -> that artifact as review_record.sh would leave it, stamp included
-  local t; t="$(reviewer_said "$1")"
+  local t; t="$(reviewer_said)"
   jq -c --arg r "$(jq -cS '{verdict, findings} + (if has("criteria") then {criteria} else {} end)' <<< "$1")" \
     '{review: $r, diff_sha, base: (.base // "")}' <<< "$1" > "${t%.jsonl}.harness-stamps"
   jq -c --arg t "$t" '. + {recorded_by:{agent_type:"reviewer",transcript:$t}}' <<< "$1"
@@ -696,7 +695,7 @@ rm -rf "$R"
 # ---- review_record.sh (SubagentStop): the harness, not the implementer, writes the review ----
 echo "review_record:"
 rec() { # rec <repo> <reviewer's final message> [agent_type] -> runs the hook as SubagentStop
-  local t; t="$(reviewer_said "$2")"
+  local t; t="$(reviewer_said)"
   CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/review_record.sh" <<< "$(jq -nc --arg m "$2" --arg t "$t" --arg a "${3:-dhh-code-reviewer}" \
     '{hook_event_name:"SubagentStop",agent_type:$a,agent_id:"a1",agent_transcript_path:$t,last_assistant_message:$m}')"
 }
@@ -753,7 +752,7 @@ rm -rf "$R"
 setup_review_repo; rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
 jq '.verdict = "pass" | .findings[0].severity = "improvement"' "$R/.claude/.review/current.json" > "$R/x" && mv "$R/x" "$R/.claude/.review/current.json"
 verify "$R"; rc=$?
-[ "$rc" = 2 ] && [[ "$VOUT" == *"aren't in the reviewer's transcript"* ]] \
+[ "$rc" = 2 ] && [[ "$VOUT" == *"stamped when the reviewer finished"* ]] \
   && ok "a recorded review edited to soften the verdict is refused" || no "softened review: rc=$rc $VOUT"
 rm -rf "$R"
 
@@ -799,9 +798,8 @@ rm -rf "$R"
 
 setup_review_repo; rec "$R" "$CR"
 l="$(tail -1 "$R/.claude/.review/rounds.jsonl")"; printf '%s\n%s\n' "$l" "$l" >> "$R/.claude/.review/rounds.jsonl"
-printf '%s\n' "$(jq -c '.review = "{\"verdict\":\"pass\",\"findings\":[]}"' <<< "$l")" >> "$R/.claude/.review/rounds.jsonl"
 stop_all "$R"
-[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "copied or typed lines in rounds.jsonl don't count as rounds" || no "inflated rounds: rounds=$(rounds "$R") rc=$RC"
+[ "$(rounds "$R")" = 1 ] && [ "$RC" = 2 ] && ok "the same reviewer report logged twice counts as one round" || no "duplicate rounds: rounds=$(rounds "$R") rc=$RC"
 rm -rf "$R"
 
 setup_review_repo; rec "$R" "$CR"; rec "$R" "$CR"
@@ -843,12 +841,6 @@ R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commi
 seq 1 401 > "$R/lib/big.rb"
 stop_all "$R"
 [[ "$MSG" == *"1 file and 401 lines"* ]] && ok "one file of 401 lines passes the line threshold -> advisory" || no "line threshold: msg=$MSG"
-rm -rf "$R"
-
-R="$(mkrepo "$(jq -c '.stack.split_threshold = {files: 20, lines: 1000}' <<< "$(printf "$VBASE" "true")")")"
-git -C "$R" add -A; git -C "$R" commit -qm base; many_files "$R" 15
-stop_all "$R"
-[ -z "$MSG" ] && ok "stack.split_threshold raises the bar -> 15 files pass quietly" || no "threshold override: msg=$MSG"
 rm -rf "$R"
 
 # ---- skill_nudge (SessionStart) ----

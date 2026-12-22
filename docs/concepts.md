@@ -98,7 +98,7 @@ making the right path (the PM pipeline) the path of least resistance, so the gat
 The **review gate** (opt-in `components.review_gate`) is the judgment layer done honestly: a Stop hook
 can't run a reviewer, so instead of trusting "I reviewed it," it requires a **blind-review artifact** for
 the exact current diff. A SubagentStop hook records it from the reviewer's own final message, and
-`tools/review_verify.sh` checks it against that reviewer's transcript and the diff. A finding must cite a
+`tools/review_verify.sh` checks it against the recorder's stamp and the diff. A finding must cite a
 real changed line, and an artifact the implementer wrote or edited fails. Enforce what a
 machine can check (a red test, a stale/absent artifact); let the reviewer's *judgment* be loud and
 human-visible rather than a self-written green stamp.

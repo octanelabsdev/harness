@@ -58,18 +58,11 @@ reviewed_diff() { if [ -n "${BASE:-}" ]; then base_diff "$BASE"; else uncommitte
 sha_cmd()  { if command -v shasum >/dev/null 2>&1; then shasum -a 256; else sha256sum; fi; }
 diff_sha() { reviewed_diff | sha_cmd | awk '{print $1}'; }
 
-# A reviewer's report as text -> the review it carries, in a canonical form. Reviewers sometimes fence
-# the JSON or put a sentence around it, so the bare text, the text without fences, and the outermost
-# {...} are tried in that order. review_record.sh records with this and the check below compares with
-# it, so the two can't disagree about what the reviewer said.
+# A reviewer's report as text -> the review it carries, in a canonical form. The outermost {...} is the
+# review, so a fence or a sentence around the JSON doesn't matter.
 REVIEW_JQ='
-def review: (try fromjson catch null)
+def extract: (try (.[index("{"):rindex("}") + 1] | fromjson) catch null)
   | if type == "object" and (.verdict|type) == "string" and (.findings|type) == "array" then . else empty end;
-def extract: . as $t
-  | [ $t,
-      ($t | sub("^\\s*```[A-Za-z]*\\s*"; "") | sub("\\s*```\\s*$"; "")),
-      (($t|index("{")) as $i | ($t|rindex("}")) as $j | if $i != null and $j != null and $j > $i then $t[$i:$j+1] else empty end)
-    ] | map(review) | first // empty;
 def canon: {verdict, findings} + (if has("criteria") then {criteria} else {} end);'
 
 case "${1:-}" in
@@ -77,19 +70,13 @@ case "${1:-}" in
   --emit-base) git rev-parse --verify HEAD; exit $? ;;
   --extract)   out="$(jq -Rs -cS "$REVIEW_JQ extract | canon")" && [ -n "$out" ] || exit 1; printf '%s\n' "$out"; exit 0 ;;
   --rounds)
-    # A round counts once per reviewer report, and only if the hook's stamp beside that reviewer's
-    # transcript backs it, so lines copied or typed into rounds.jsonl add nothing. The work is
-    # identified by the base its latest review was stamped on.
-    art=".claude/.review/${2:-current}.json"; ledger=".claude/.review/rounds.jsonl"; n=0
-    if [ -f "$art" ] && [ -f "$ledger" ]; then
-      b="$(jq -r '.base // "" | strings' "$art" 2>/dev/null)"
-      while IFS=$'\t' read -r t r; do
-        st="${t%.jsonl}.harness-stamps"
-        [[ "$t" == */subagents/agent-*.jsonl ]] && [ -f "$st" ] || continue
-        jq -se --arg r "$r" --arg b "$b" 'any(.[]; .review == $r and .base == $b)' "$st" >/dev/null 2>&1 && n=$((n + 1))
-      done < <(jq -r --arg k "${2:-current}" --arg b "$b" 'select(.kind == $k and .base == $b) | [.transcript, .review] | @tsv' "$ledger" 2>/dev/null | sort -u)
-    fi
-    echo "$n"; exit 0 ;;
+    # Distinct reviewer reports for the work the latest review covers (its base). A padded ledger only
+    # reaches the cap sooner, and the cap hands the call to the user with the commit still refused.
+    art=".claude/.review/${2:-current}.json"; ledger=".claude/.review/rounds.jsonl"
+    [ -f "$art" ] && [ -f "$ledger" ] || { echo 0; exit 0; }
+    jq -rs --arg k "${2:-current}" --arg b "$(jq -r '.base // "" | strings' "$art" 2>/dev/null)" \
+      'map(select(.kind == $k and .base == $b) | [.transcript, .review]) | unique | length' "$ledger" 2>/dev/null || echo 0
+    exit 0 ;;
 esac
 
 ART="${1:-.claude/.review/current.json}"
@@ -100,30 +87,19 @@ jq -e '(.diff_sha|type=="string") and (.verdict|type=="string") and (.findings|t
 verdict="$(jq -r '.verdict' "$ART")"
 case "$verdict" in pass|changes-requested) ;; *) echo "review: invalid verdict '$verdict'" >&2; exit 2 ;; esac
 
-# The verdict must be one a reviewer gave. review_record.sh (a SubagentStop hook) writes this file from
-# the reviewer's final message and names that reviewer's transcript; the review has to be in it, word for
-# word. An implementer who writes or rewords the file fails here, however fresh its diff_sha.
+# The review must be one the harness recorded. review_record.sh (a SubagentStop hook) writes this file
+# from the reviewer's final message and logs the same review, diff_sha and base in a stamp beside the
+# reviewer's transcript. A file the implementer writes, rewords, or moves onto a newer diff has no stamp.
 not_recorded() {
   echo "review: $ART is not a reviewer's own report ($1). The harness writes it when the reviewer finishes:" \
     "have the reviewer return its findings JSON as its final message, and never write or edit this file yourself." >&2
   exit 2
 }
 TRANSCRIPT="$(jq -r '.recorded_by.transcript // empty | strings' "$ART")"
-[ -n "$TRANSCRIPT" ] || not_recorded "no recorded_by.transcript"
 [[ "$TRANSCRIPT" == */subagents/agent-*.jsonl ]] || not_recorded "recorded_by.transcript is not a subagent transcript"
-[ -f "$TRANSCRIPT" ] || not_recorded "transcript $TRANSCRIPT is missing"
-want="$(jq -cS "$REVIEW_JQ canon" "$ART")"
-said="$(jq -cS "$REVIEW_JQ"' select(.type == "assistant") | .message.content[]?
-  | if .type == "text" then .text elif .type == "tool_use" and .name == "SubagentHandback" then .input.message else empty end
-  | strings | extract | canon' "$TRANSCRIPT" 2>/dev/null)"
-grep -qxF -- "$want" <<<"$said" || not_recorded "its verdict and findings aren't in the reviewer's transcript"
-# The words alone could be copied onto a newer diff, so the stamp has to be the one the hook made too. It
-# sits beside the transcript, in Claude Code's own folder, which a sandboxed agent can't write.
-STAMPS="${TRANSCRIPT%.jsonl}.harness-stamps"
-[ -f "$STAMPS" ] || not_recorded "no harness stamp beside the reviewer's transcript"
-jq -se --arg w "$want" --arg s "$(jq -r '.diff_sha' "$ART")" --arg b "$(jq -r '.base // "" | strings' "$ART")" \
-  'any(.[]; .review == $w and .diff_sha == $s and .base == $b)' "$STAMPS" >/dev/null 2>&1 \
-  || not_recorded "its diff_sha and base aren't the ones the harness stamped when the reviewer finished"
+jq -se --arg w "$(jq -cS "$REVIEW_JQ canon" "$ART")" --arg s "$(jq -r '.diff_sha' "$ART")" --arg b "$(jq -r '.base // "" | strings' "$ART")" \
+  'any(.[]; .review == $w and .diff_sha == $s and .base == $b)' "${TRANSCRIPT%.jsonl}.harness-stamps" >/dev/null 2>&1 \
+  || not_recorded "it doesn't match what the harness stamped when the reviewer finished"
 
 # Only a full commit sha pins a review; a symbolic ref like HEAD or main moves, so it is treated as legacy.
 BASE="$(jq -r '.base // empty | strings' "$ART")"

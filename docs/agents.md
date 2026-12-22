@@ -102,7 +102,7 @@ verification gate verifies the result. Your reviewer (BYO — Rails ships `dhh-c
   Return it as the JSON of your **final message**: the harness's SubagentStop hook records it to
   `.claude/.review/current.json`. Don't write that file; nobody else should either.
 - **Cite real diff lines + concrete failure scenarios.** `tools/review_verify.sh` rejects the artifact
-  if its review isn't the one in your transcript, its `diff_sha` doesn't match the current tree, or a
+  if it isn't the one the hook recorded from your final message, its `diff_sha` doesn't match the current tree, or a
   finding cites a line not in the diff — so a hand-written green result can't satisfy the gate. State a clean `pass` plainly; don't invent findings.
 
 A reviewer that doesn't emit the schema still works as a normal review agent; it just can't satisfy the

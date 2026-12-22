@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Blind-review findings artifact",
-  "description": "The record of a blind review at .claude/.review/current.json (spec.json for the spec pass). The reviewer returns verdict, findings and, for a spec pass, criteria as the JSON of its final message; hooks/review_record.sh adds diff_sha, base and recorded_by and writes the file. review_verify.sh is the authoritative gate: it refuses a record whose review is not word for word in the named reviewer transcript or whose stamp is not the hook's. The implementer never writes this file.",
+  "description": "The record of a blind review at .claude/.review/current.json (spec.json for the spec pass). The reviewer returns verdict, findings and, for a spec pass, criteria as the JSON of its final message; hooks/review_record.sh adds diff_sha, base and recorded_by and writes the file. review_verify.sh is the authoritative gate: it refuses a record that does not match the stamp the hook wrote beside the reviewer's transcript. The implementer never writes this file.",
   "type": "object",
   "additionalProperties": true,
   "required": ["diff_sha", "verdict", "findings", "recorded_by"],
@@ -17,7 +17,7 @@
     },
     "recorded_by": {
       "type": "object",
-      "description": "Added by review_record.sh. The gate reads the review back out of `transcript` and checks the hook's stamp beside it (<transcript>.harness-stamps).",
+      "description": "Added by review_record.sh. The gate checks the record against the hook's stamp beside `transcript` (<transcript>.harness-stamps).",
       "required": ["transcript"],
       "properties": {
         "agent_type": { "type": "string", "description": "The reviewer's agent type, e.g. dhh-code-reviewer." },
