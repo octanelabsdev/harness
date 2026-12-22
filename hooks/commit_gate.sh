@@ -12,7 +12,8 @@
 # its exit code; a run whose exit code a later `;`, `|` or `||` step replaces is denied.
 #
 # With components.review_gate on, the blind review must also cover the tree (tools/review_verify.sh).
-# On whenever verification_gate is; components.commit_gate false turns it off. .claude/.verification-warn
+# On whenever verification_gate is; components.commit_gate false turns it off. The secrets check runs
+# even with verification_gate off; only commit_gate false stops it. .claude/.verification-warn
 # downgrades it to a warning that never runs the suite.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
@@ -44,7 +45,8 @@ repo=$(git -C "$(target_dir "$cmd")" rev-parse --show-toplevel 2>/dev/null) || e
 export CLAUDE_PROJECT_DIR="$repo"   # read that repo's harness.json, not the session's
 harness_load_cfg
 
-[ "$(hcfg '.components."commit_gate"' "$(hcfg '.components."verification_gate"' 'false')")" = true ] || exit 0
+commit_gate="$(hcfg '.components."commit_gate"' '')"
+[ "$commit_gate" = false ] && exit 0
 raw_cmd="$(hcfg '.stack.test_command' '')"
 test_cmd="$(harness_resolve_test_command "$repo" "$raw_cmd" "$(hcfg '.stack.name' '')")"
 
@@ -92,9 +94,9 @@ deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",per
 advise() { jq -n --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'; exit 0; }
 refuse() { [ -f "$repo/.claude/.verification-warn" ] && advise "$1 [warn only — remove .claude/.verification-warn to enforce]"; deny "$1"; }
 
-# A commit that adds a secret is refused, test_command or not: once pushed, a secret has to be rotated,
-# not just deleted. gitleaks scans when it is installed; otherwise a short list of key shapes. Both skip
-# a line marked `gitleaks:allow`.
+# A commit that adds a secret is refused, test_command or not, with the other gates off too: once
+# pushed, a secret has to be rotated, not just deleted. gitleaks scans when it is installed; otherwise a
+# short list of key shapes. Both skip a line marked `gitleaks:allow`.
 scan_secrets() {
   if command -v gitleaks >/dev/null 2>&1; then
     (cd "$repo" && gitleaks stdin --no-banner --redact -l error -f json -r - --exit-code 0 2>/dev/null) |
@@ -123,6 +125,7 @@ $hits
 Move it to an environment variable or the app's credential store and keep it out of the commit. If it was ever committed or pushed, rotate it. For a false positive such as a test fixture, add a \`gitleaks:allow\` comment on its line."
   refuse "$msg"
 fi
+[ "${commit_gate:-$(hcfg '.components."verification_gate"' 'false')}" = true ] || exit 0
 
 # The stack's own security scanners, on the commit that touches what they check: the code scanner when
 # implementation changes, the dependency audit when the dependency list does. A new advisory against an

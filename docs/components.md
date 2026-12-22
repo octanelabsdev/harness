@@ -1,7 +1,7 @@
 # Components: hooks & skills
 
 The harness ships **hooks** (run by the environment) and **skills** (invoked by the model). Seven
-hooks are toggled per project in `.claude/harness.json`, plus the opt-in `review_gate` layer of the
+hooks are toggled per project in `.claude/harness.json`, plus the `review_gate` layer of the
 Stop hook; the auto-bootstrap hook has no toggle (it runs before any config exists). Skills come with
 the plugin.
 
@@ -112,7 +112,7 @@ are trimmed to fit inside the Stop hook's 1800s timeout. When the suite didn't a
 too long, timeout, bad settings), the gate blocks as **UNVERIFIED** or **SETUP ERROR**, never a silent
 pass. To run the suite by hand under the same lock: `tools/run_tests.sh -- bin/ci`.
 
-**Review layer (`components.review_gate`, opt-in, default off).** When on, the same Stop hook also
+**Review layer (`components.review_gate`, on for new installs).** When on, the same Stop hook also
 requires a **verified blind-review artifact** for the current diff. The harness writes it, not the
 implementer: the review recorder (below) saves the reviewer's own report to `.claude/.review/current.json`.
 `tools/review_verify.sh` refuses the artifact unless it matches the stamp the recorder wrote beside the
@@ -211,8 +211,8 @@ With `components.review_gate` on, the blind review must also cover the tree bein
 stale or changes-requested review denies without a test run. A review stamped with its `base` stays
 fresh through the commit and the push, and any edit after it makes it stale.
 
-**A commit that adds a secret is denied**, whatever files it touches and whether or not there is a
-`test_command`. The gate scans the lines the commit adds, plus untracked files that aren't ignored
+**A commit that adds a secret is denied**, whatever files it touches, whether or not there is a
+`test_command`, and with `verification_gate` off. Only `components.commit_gate: false` turns it off. The gate scans the lines the commit adds, plus untracked files that aren't ignored
 (a `git add -A` in the same command would take them). It uses [gitleaks](https://github.com/gitleaks/gitleaks)
 when it is installed, and the repo's `.gitleaks.toml` if there is one. Without gitleaks it checks a
 short list: private key headers, AWS access keys, GitHub tokens, Stripe live keys and Slack tokens.

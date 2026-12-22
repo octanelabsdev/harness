@@ -34,7 +34,7 @@ inert.
     "commit_gate":       true,   // PreToolUse — commit/push/PR needs a green test_command run on that tree (default: follows verification_gate)
     "pipeline_gate":     true,   // PreToolUse gate — DoR story required for feature edits
     "guardrails_gate":   true,   // PreToolUse — first edit waits for the guardrails skill, denied up to 3 times (default on)
-    "review_gate":       false,  // Stop gate — require a verified blind-review artifact (opt-in, default off)
+    "review_gate":       true,   // Stop gate — require a verified blind-review artifact (on for new installs)
     "assess_gate":       false   // with pipeline_gate: the card also needs an /assess decision (opt-in, default off)
   },
   "tracker": "fizzy",                          // fizzy (default), github, jira or local: see .claude/tracker.md
@@ -97,12 +97,13 @@ inert.
 - **`components`** — the toggleable hooks honor these. `session_banner`, `skill_nudge`, `context_warning` and
   `guardrails_gate` default to **on** unless set to `false` (the guardrails gate denies at most three times per
   context, so it can't wedge a session); the gates (`verification_gate`, `pipeline_gate`, `review_gate`, `assess_gate`) default
-  **off** when unconfigured. `assess_gate` works through the pipeline gate: with both on, a card that
+  **off** when the key is missing. A new install writes `review_gate: true`; an existing
+  `harness.json` keeps its value. `assess_gate` works through the pipeline gate: with both on, a card that
   passes the DoR lint also needs `stories/<id>.assessment/record.json` with your quoted decision, which
   the `assess` skill writes at hand-over ([guide](guides/assess.md)). It follows the pipeline gate's warn
   and block modes. When on, the pipeline gate runs in **warn** mode, and the verification gate
   **blocks** on a `test_command` failure (opt down with `.claude/.verification-warn`). `review_gate`
-  (also part of the verification-gate Stop hook, opt-in) additionally requires a **verified blind-review
+  (also part of the verification-gate Stop hook) additionally requires a **verified blind-review
   artifact** for the current diff — produced by the `blind-review` skill, checked by
   `tools/review_verify.sh`; same `.claude/.verification-warn` downgrade. `commit_gate` follows
   `verification_gate` unless set explicitly. It gates `git commit`, `git push` and `gh pr create` on a

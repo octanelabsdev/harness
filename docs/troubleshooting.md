@@ -27,7 +27,7 @@ that user entry when run from a worktree whose project settings file isn't track
 ## Gates aren't firing
 - Check `.claude/harness.json` → `components`: the gate must be `true`. `verification_gate`,
   `pipeline_gate` and `review_gate` default **off** when the key is missing; `commit_gate` follows
-  `verification_gate`. (A repo with no `harness.json` at all gets
+  `verification_gate`, except its secrets check, which runs unless `commit_gate` is `false`. (A repo with no `harness.json` at all gets
   [the implicit profile](configuration.md#no-config-the-implicit-profile).)
 - Check the path you edited is under `stack.impl_dirs` — only the implementation surface is gated.
 - Confirm `jq` is installed (the hooks parse config with it).
