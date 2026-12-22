@@ -1489,6 +1489,69 @@ OUT="$(run_sk "${scanners[0]}" 'git commit -am "x"')"
 command -v gitleaks >/dev/null || echo "  (gitleaks is not installed: only the built-in patterns were tested)"
 rm -rf "$SK_TMP" "$SR"
 
+# ---- commit_gate: the stack's security scanners run on the commit that touches what they check ----
+echo "commit_gate security scans:"
+SC_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-sctest.XXXXXX")"; mkdir -p "$SC_TMP/bin"
+stub() { # stub <path> <name>: logs its call, fails while $SC_TMP/fail-<name> exists
+  printf '#!/usr/bin/env bash\necho "%s $*" >> "%s/calls"\n[ -f "%s/fail-%s" ] && { echo "%s found: SQL injection in app/x.rb"; exit 3; }\nexit 0\n' \
+    "$2" "$SC_TMP" "$SC_TMP" "$2" "$2" > "$1"; chmod +x "$1"
+}
+for t in npm bandit pip-audit govulncheck; do stub "$SC_TMP/bin/$t" "$t"; done
+called() { grep -q "^$1" "$SC_TMP/calls" 2>/dev/null; }
+run_sc() { # run_sc <repo> <command>
+  : > "$SC_TMP/calls"
+  PATH="$SC_TMP/bin:$PATH" TMPDIR="$SC_TMP" CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg c "$2" --arg d "$1" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+}
+RR="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"rails","impl_dirs":["app"],"test_command":"true"}}')"
+mkdir -p "$RR/bin" "$RR/config"; stub "$RR/bin/brakeman" brakeman; stub "$RR/bin/bundler-audit" bundler-audit
+printf 'gems\n' > "$RR/Gemfile.lock"; git -C "$RR" add -A && git -C "$RR" commit -qm base
+printf 'class X; end\n' > "$RR/app/x.rb"; : > "$SC_TMP/fail-brakeman"
+OUT="$(run_sc "$RR" 'git add -A && git commit -m x')"
+denied "$OUT" && grep -q "bin/brakeman" <<< "$OUT" && grep -q "SQL injection" <<< "$OUT" && ! called bundler-audit &&
+  ok "rails: a brakeman warning on an app change refuses the commit and shows the finding" || no "brakeman deny: $OUT"
+rm -f "$SC_TMP/fail-brakeman"
+OUT="$(run_sc "$RR" 'git add -A && git commit -m x')"
+! denied "$OUT" && called brakeman && ok "rails: a clean brakeman run lets the commit through" || no "clean brakeman: $(cat "$SC_TMP/calls") $OUT"
+rm "$RR/app/x.rb"; printf 'gems v2\n' > "$RR/Gemfile.lock"; : > "$SC_TMP/fail-bundler-audit"
+OUT="$(run_sc "$RR" 'git commit -am deps')"
+denied "$OUT" && grep -q "bin/bundler-audit" <<< "$OUT" && ! called brakeman &&
+  ok "rails: a Gemfile.lock change runs bundler-audit, not brakeman" || no "bundler-audit: $(cat "$SC_TMP/calls") $OUT"
+git -C "$RR" checkout -q -- Gemfile.lock; printf 'notes\n' > "$RR/docs/n.md"
+OUT="$(run_sc "$RR" 'git add -A && git commit -m docs')"
+[ -z "$OUT" ] && [ ! -s "$SC_TMP/calls" ] && ok "rails: a docs-only commit runs no scanner, so an old advisory can't block it" || no "docs commit scanned: $(cat "$SC_TMP/calls") $OUT"
+rm "$RR/docs/n.md"; printf 'class X; end\n' > "$RR/app/x.rb"; : > "$SC_TMP/fail-brakeman"
+jq '.stack.test_command = "bin/ci"' "$RR/.claude/harness.json" > "$SC_TMP/h.json" && cp "$SC_TMP/h.json" "$RR/.claude/harness.json"
+run_sc "$RR" 'git add -A && git commit -m x' > /dev/null
+! called brakeman && ok "rails: with bin/ci as test_command the gate leaves the scans to bin/ci" || no "scanned twice under bin/ci: $(cat "$SC_TMP/calls")"
+rm -rf "$RR"
+
+NR="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"node","impl_dirs":["src"],"test_command":"true"}}')"
+printf '{}\n' > "$NR/package-lock.json"; git -C "$NR" add -A && git -C "$NR" commit -qm base
+printf '{"v":2}\n' > "$NR/package-lock.json"; : > "$SC_TMP/fail-npm"
+OUT="$(run_sc "$NR" 'git commit -am deps')"
+denied "$OUT" && grep -q "^npm audit --audit-level=high" "$SC_TMP/calls" && ok "node: a lockfile change runs npm audit and refuses on a finding" || no "npm audit: $(cat "$SC_TMP/calls") $OUT"
+rm -rf "$NR"
+
+PR2="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"python","impl_dirs":["src","app"],"test_command":"true"}}')"
+mkdir -p "$PR2/src"; printf 'x = 1\n' > "$PR2/src/a.py"; printf 'flask\n' > "$PR2/requirements.txt"
+git -C "$PR2" add -A && git -C "$PR2" commit -qm base
+printf 'x = 2\n' > "$PR2/src/a.py"; printf 'flask==3\n' > "$PR2/requirements.txt"; : > "$SC_TMP/fail-pip-audit"
+OUT="$(run_sc "$PR2" 'git commit -am x')"
+grep -q "^bandit -r -lll src app" "$SC_TMP/calls" && denied "$OUT" && grep -q "pip-audit -r requirements.txt" <<< "$OUT" &&
+  ok "python: bandit scans the impl dirs and pip-audit checks a changed requirements.txt" || no "python scans: $(cat "$SC_TMP/calls") $OUT"
+rm -rf "$PR2"
+
+GR="$(mkrepo '{"components":{"verification_gate":true},"stack":{"name":"go","impl_dirs":["internal"],"test_command":"true"}}')"
+printf 'module x\n' > "$GR/go.mod"; git -C "$GR" add -A && git -C "$GR" commit -qm base
+printf 'h1:abc\n' > "$GR/go.sum"; : > "$SC_TMP/fail-govulncheck"
+OUT="$(run_sc "$GR" 'git add -A && git commit -m deps')"
+denied "$OUT" && grep -q "govulncheck ./..." <<< "$OUT" && ok "go: a new go.sum runs govulncheck and refuses on a finding" || no "govulncheck: $(cat "$SC_TMP/calls") $OUT"
+touch "$GR/.claude/.verification-warn"
+OUT="$(run_sc "$GR" 'git add -A && git commit -m deps')"
+! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades a scanner finding to a warning" || no "scan warn mode: $OUT"
+rm -rf "$GR" "$SC_TMP"
+
 # ---- commit_gate + verification_gate: a Stop pass carries to the commit; the review must cover the tree ----
 echo "commit_gate handoff and review:"
 HO_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-hotest.XXXXXX")"

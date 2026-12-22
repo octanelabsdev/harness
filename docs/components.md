@@ -220,6 +220,22 @@ The deny names the file and the kind of secret, never the secret itself. A line 
 `gitleaks:allow` comment is skipped, for test fixtures. Removing a secret isn't blocked, but a secret
 that was ever pushed has to be rotated as well.
 
+**A commit that fails the stack's security scanner is denied.** The gate runs a scanner only when the
+commit touches what it checks, and only if the scanner is installed:
+
+| Stack | Implementation change | Dependency change |
+|---|---|---|
+| rails | `bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error` | `bin/bundler-audit` (Gemfile, Gemfile.lock); `bin/importmap audit` (config/importmap.rb) |
+| node | — | `npm audit --audit-level=high` (package.json, package-lock.json) |
+| python | `bandit -r -lll <impl_dirs>` | `pip-audit -r requirements.txt`, or `pip-audit .` for pyproject.toml |
+| go | — | `govulncheck ./...` (go.mod, go.sum) |
+
+A new advisory against a lockfile the commit didn't touch doesn't block it: that update is its own
+change. A Rails app whose `test_command` is `bin/ci` already runs these scanners, so the gate doesn't
+run them again. The deny shows the last 40 lines of the scanner's output. A false positive goes in
+the scanner's own ignore file (`config/brakeman.ignore`, `config/bundler-audit.yml`, …) with its reason, where
+the engineer reviews it in the diff.
+
 **On** whenever `verification_gate` is on; set `components.commit_gate` to `false` to turn it off.
 `.claude/.verification-warn` downgrades it to a warning that never runs the suite. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.

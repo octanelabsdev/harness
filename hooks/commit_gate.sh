@@ -88,6 +88,10 @@ ship_kind() {
   fi
 }
 
+deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
+advise() { jq -n --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'; exit 0; }
+refuse() { [ -f "$repo/.claude/.verification-warn" ] && advise "$1 [warn only — remove .claude/.verification-warn to enforce]"; deny "$1"; }
+
 # A commit that adds a secret is refused, test_command or not: once pushed, a secret has to be rotated,
 # not just deleted. gitleaks scans when it is installed; otherwise a short list of key shapes. Both skip
 # a line marked `gitleaks:allow`.
@@ -100,11 +104,13 @@ scan_secrets() {
       sed -E 's/^-----BEGIN.*/private-key/; s/^AKIA.*/aws-access-key/; s/^(gh[pousr]_|github_pat_).*/github-token/; s/^[sr]k_live_.*/stripe-live-key/; s/^xox.*/slack-token/' | sort -u
   fi
 }
+impl_in() { local p; while IFS= read -r p; do [ -n "$p" ] && path_under "$p" impl_dirs && return 0; done; return 1; }
+dirty_impl() { git -C "$repo" status --porcelain 2>/dev/null | cut -c4- | sed 's/.* -> //' | impl_in; }
+base=$(git -C "$repo" rev-parse -q --verify HEAD) || base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+changed_files() { { git -C "$repo" diff --name-only "$base"; git -C "$repo" ls-files -o --exclude-standard; } 2>/dev/null | sort -u; }
 secret_hits() {
-  local base f
-  base=$(git -C "$repo" rev-parse -q --verify HEAD) || base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
-  { git -C "$repo" diff --name-only "$base"; git -C "$repo" ls-files -o --exclude-standard; } 2>/dev/null | sort -u |
-  while IFS= read -r f; do
+  local f
+  changed_files | while IFS= read -r f; do
     [ -f "$repo/$f" ] || continue
     if git -C "$repo" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
       git -C "$repo" diff --no-color -U0 "$base" -- "$f" | sed -n '/^+++ /d; s/^+//p'
@@ -115,12 +121,44 @@ if [ "$event" = PreToolUse ] && [ "$(ship_kind "$cmd")" = commit ] && hits="$(se
   msg="COMMIT GATE — the change adds what looks like a secret:
 $hits
 Move it to an environment variable or the app's credential store and keep it out of the commit. If it was ever committed or pushed, rotate it. For a false positive such as a test fixture, add a \`gitleaks:allow\` comment on its line."
-  if [ -f "$repo/.claude/.verification-warn" ]; then
-    jq -n --arg c "$msg [warn only — remove .claude/.verification-warn to enforce]" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
-  else
-    jq -n --arg r "$msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
-  fi
-  exit 0
+  refuse "$msg"
+fi
+
+# The stack's own security scanners, on the commit that touches what they check: the code scanner when
+# implementation changes, the dependency audit when the dependency list does. A new advisory against an
+# untouched lockfile is a separate update, not this commit's job. A scanner that isn't installed is
+# skipped, and a Rails bin/ci test_command already runs them.
+security_scans() {
+  local files; files=$(changed_files)
+  has() { grep -qxE "$1" <<< "$files"; }
+  case "$(hcfg '.stack.name' '')" in
+    rails)
+      [ "$test_cmd" = bin/ci ] && return 0
+      if impl_in <<< "$files" && [ -x "$repo/bin/brakeman" ]; then echo "bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error"; fi
+      if has 'Gemfile(\.lock)?' && [ -x "$repo/bin/bundler-audit" ]; then echo "bin/bundler-audit"; fi
+      if has 'config/importmap\.rb' && [ -x "$repo/bin/importmap" ]; then echo "bin/importmap audit"; fi ;;
+    node)
+      if has 'package(-lock)?\.json' && command -v npm >/dev/null; then echo "npm audit --audit-level=high"; fi ;;
+    python)
+      if impl_in <<< "$files" && command -v bandit >/dev/null; then
+        echo "bandit -r -lll $(stack_dirs impl_dirs | while IFS= read -r d; do [ -d "$repo/$d" ] && printf '%q ' "$d"; done)"
+      fi
+      if has 'requirements\.txt' && command -v pip-audit >/dev/null; then echo "pip-audit -r requirements.txt"
+      elif has 'pyproject\.toml|pylock\..*\.toml' && command -v pip-audit >/dev/null; then echo "pip-audit ."; fi ;;
+    go)
+      if has 'go\.(mod|sum)' && command -v govulncheck >/dev/null; then echo "govulncheck ./..."; fi ;;
+  esac
+}
+if [ "$event" = PreToolUse ] && [ "$(ship_kind "$cmd")" = commit ]; then
+  while IFS= read -r scan; do
+    [ -n "$scan" ] || continue
+    src=0; scan_out="$(cd "$repo" && bash -c "$(harness_wrap_ruby "$repo" "$scan")" 2>&1)" || src=$?
+    [ "$src" = 0 ] && continue
+    msg="COMMIT GATE — the security scan \`$scan\` failed (exit $src):
+$(printf '%s\n' "$scan_out" | tail -n 40)
+Fix what it found in this change. A finding that is a false positive goes in the scanner's own ignore file, with the reason, for the engineer to review."
+    refuse "$msg"
+  done < <(security_scans)
 fi
 [ -n "$test_cmd" ] || exit 0
 
@@ -174,9 +212,6 @@ fi
 kind=$(ship_kind "$cmd")
 [ -n "$kind" ] || exit 0
 
-impl_in() { local p; while IFS= read -r p; do [ -n "$p" ] && path_under "$p" impl_dirs && return 0; done; return 1; }
-dirty_impl() { git -C "$repo" status --porcelain 2>/dev/null | cut -c4- | sed 's/.* -> //' | impl_in; }
-
 key=""; can_run=1
 if [ "$kind" = commit ]; then
   dirty_impl || exit 0
@@ -194,8 +229,6 @@ else
 fi
 [ -n "$key" ] || key=$(worktree_tree) || exit 0
 
-deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
-advise() { jq -n --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'; exit 0; }
 warn=""; [ -f "$repo/.claude/.verification-warn" ] && warn=1
 
 # Checked before the suite: it's cheap, and a tested tree with a stale review still can't ship.
