@@ -1086,12 +1086,13 @@ stronger in combination.</p>
      warn as the context grows, and write a config on the first session in an unconfigured repo.</p>
 </li>
 <li>
-<p><strong>Guardrails</strong> (a skill) — eight short, event-triggered playbooks the model reads the moment a
+<p><strong>Guardrails</strong> (a skill) — nine short, event-triggered playbooks the model reads the moment a
    known failure pattern is about to happen: <code>CODE</code> (before the first edit — trace a user-visible change from its entrypoint, not from where a ticket says it lives), <code>DEBUG</code> (a failed
    command), <code>VERIFY</code> (before claiming done), <code>TRAPS</code> (language footguns), <code>RUNTIME</code> (asserting a
    path is live/costly), <code>MECHANISM</code> (concluding code is wrong or planning on external behavior),
    <code>PRECEDENT</code> (following or extending existing code — classify its history, check it against current practice), <code>SCOPE</code>
-   (planning or adding beyond the ask — build the smallest change, propose the extras).</p>
+   (planning or adding beyond the ask — build the smallest change, propose the extras), <code>SECURITY</code>
+   (input, authorization, queries, secrets — the questions an attacker asks first).</p>
 </li>
 <li>
 <p><strong>The PM pipeline</strong> (two skills + a lint) — <code>story-writer</code> turns a requirement into a
@@ -1147,10 +1148,11 @@ The pipeline gate ships in <strong>warn</strong> mode (it advises without ever a
 with <code>touch .claude/.pipeline-block</code> where drift proves costly, and downgrade the verification gate to
 warn-only with <code>.claude/.verification-warn</code> while rolling out. The real lever isn't the gate — it's
 making the right path (the PM pipeline) the path of least resistance, so the gate rarely fires.</p>
-<p>The <strong>review gate</strong> (opt-in <code>components.review_gate</code>) is the judgment layer done honestly: a Stop hook
+<p>The <strong>review gate</strong> (<code>components.review_gate</code>, on for new installs) is the judgment layer done honestly: a Stop hook
 can't run a reviewer, so instead of trusting "I reviewed it," it requires a <strong>blind-review artifact</strong> for
-the exact current diff (written by the <code>blind-review</code> skill, verified by <code>tools/review_verify.sh</code> against
-the diff — a finding must cite a real changed line, so a hand-written green can't pass). Enforce what a
+the exact current diff. A SubagentStop hook records it from the reviewer's own final message, and
+<code>tools/review_verify.sh</code> checks it against the recorder's stamp and the diff. A finding must cite a
+real changed line, and an artifact the implementer wrote or edited fails. Enforce what a
 machine can check (a red test, a stale/absent artifact); let the reviewer's <em>judgment</em> be loud and
 human-visible rather than a self-written green stamp.</p>
 

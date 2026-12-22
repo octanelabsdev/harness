@@ -1233,21 +1233,26 @@ Guidance:
   reviewer must fit the blind-review contract below.</p>
 <h3 id="the-blind-review-contract-for-review_gate">The blind-review contract (for <code>review_gate</code>)<a class="headerlink" href="#the-blind-review-contract-for-review_gate" title="Permanent link">&para;</a></h3>
 <p>When <code>components.review_gate</code> is on, the <code>blind-review</code> skill drives your project's reviewer and the
-verification gate verifies the result. Your reviewer (BYO — Rails ships <code>dhh-code-reviewer</code>) must:</p>
+verification gate verifies the result. Your reviewer (BYO — Rails ships <code>dhh-code-reviewer</code>; with no agent in
+<code>.claude/agents/</code>, the skill uses a general-purpose subagent with the same brief) must:</p>
 <ul>
 <li><strong>Review blind.</strong> It is given only the diff, the review rules, and access to ground truth — never the
   card, the conversation, or the intent behind the change (that framing is what makes a reviewer
   rationalize the mistake). It may still read the full files and query ground truth.</li>
 <li><strong>Emit structured findings</strong> conforming to <code>${CLAUDE_PLUGIN_ROOT}/tools/review-findings.schema.json</code>:
   a <code>verdict</code> (<code>pass</code> | <code>changes-requested</code>) and <code>findings[]</code> with <code>file</code>, <code>line</code> (a line in the diff),
-  <code>severity</code> (<code>critical</code> | <code>improvement</code>), <code>category</code>, <code>summary</code>, <code>failure_scenario</code>, and <code>evidence</code>.
-  The <code>blind-review</code> skill records this to <code>.claude/.review/current.json</code>.</li>
+  <code>severity</code> (<code>critical</code> | <code>improvement</code>), <code>category</code>, <code>summary</code>, <code>failure_scenario</code>, <code>suggested_fix</code>,
+  and <code>evidence</code>.</li>
+<li><strong>Check correctness, security, and needless complexity.</strong> Security uses the guardrails <code>SECURITY</code>
+  playbook; anything exploitable is <code>critical</code>. Complexity findings carry the simpler version.
+  Return it as the JSON of your <strong>final message</strong>: the harness's SubagentStop hook records it to
+  <code>.claude/.review/current.json</code>. Don't write that file; nobody else should either.</li>
 <li><strong>Cite real diff lines + concrete failure scenarios.</strong> <code>tools/review_verify.sh</code> rejects the artifact
-  if its <code>diff_sha</code> doesn't match the current tree or a finding cites a line not in the diff — so a
-  hand-written green result can't satisfy the gate. State a clean <code>pass</code> plainly; don't invent findings.</li>
+  if it isn't the one the hook recorded from your final message, its <code>diff_sha</code> doesn't match the current tree, or a
+  finding cites a line not in the diff — so a hand-written green result can't satisfy the gate. State a clean <code>pass</code> plainly; don't invent findings.</li>
 </ul>
 <p>A reviewer that doesn't emit the schema still works as a normal review agent; it just can't satisfy the
-automated <code>review_gate</code> (which stays opt-in, default off).
+automated <code>review_gate</code>.
 - <strong>Let the harness carry discipline.</strong> You don't need to bake guardrails or verification rules into
   each agent — the guardrails skill and the gates handle that globally. Keep agents focused on their
   domain.</p>

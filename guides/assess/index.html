@@ -1150,16 +1150,25 @@ and fails unless the PDF has exactly three sheets.</p>
 <p>Assessing a card again adds a folder and keeps the old ones, so you can read how the estimate moved.
 <code>bin/assess_page</code> prints the page again from any record's data. Several sessions can record at once:
 no two recordings write the same file.</p>
-<p>The home folder is <code>~/assessments/</code> unless <code>ASSESS_HOME</code> names another. To keep a project's
-assessments in its notes folder, set it for yourself in that project's <code>.claude/settings.local.json</code>,
-which git ignores:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="p">{</span><span class="w"> </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span><span class="w"> </span><span class="nt">"ASSESS_HOME"</span><span class="p">:</span><span class="w"> </span><span class="s2">"~/path/to/your/notes/&lt;project&gt;/assessments"</span><span class="w"> </span><span class="p">}</span><span class="w"> </span><span class="p">}</span>
-</code></pre></div>
+<p>Each project has its own home folder, so one project's settings never steer an assessment of another.
+<code>bin/assess_step --home</code>, run from the project, prints it. The home is, in order:</p>
+<ol>
+<li>the folder <code>ASSESS_HOME</code> names. To keep your own assessments in a notes folder, set it in the
+   project's <code>.claude/settings.local.json</code>, which git ignores:
+   <code>{ "env": { "ASSESS_HOME": "~/path/to/your/notes/&lt;project&gt;/assessments" } }</code>;</li>
+<li><code>~/assessments/&lt;project&gt;/</code>, where <code>&lt;project&gt;</code> is the name of the repo's folder. A worktree uses the
+   main checkout's name.</li>
+</ol>
+<p><strong>Upgrading from an older release:</strong> older releases kept one <code>~/assessments/settings.yml</code> for every
+project. It is no longer read. Move it, and <code>core-areas.md</code>, into <code>~/assessments/&lt;project&gt;/</code> for the
+project they describe.</p>
+<p>Ticket keys name folders and files, so a key holds only letters, digits, dots, dashes and underscores.
+Write a Fizzy number as <code>FIZZY-1805</code>, not "Fizzy #1805".</p>
 <h2 id="the-proof-next-to-the-card">The proof next to the card<a class="headerlink" href="#the-proof-next-to-the-card" title="Permanent link">&para;</a></h2>
 <p>When you hand over with <code>card="stories/&lt;id&gt;.yaml"</code>, <code>assess</code> copies the record and the PDF next to the
 card:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>stories/&lt;id&gt;.assessment/record.json      the record, with your decision quoted
-<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>stories/&lt;id&gt;.assessment/assessment.pdf   the three sheets
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>stories/&lt;id&gt;.assessment/record.json      the record, with your decision quoted
+<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>stories/&lt;id&gt;.assessment/assessment.pdf   the three sheets
 </code></pre></div>
 <p>Commit that folder with the card, so the team and reviewers see what was decided. Hand-over refuses a
 record with no decision, so a proof always carries one. Assessing the card again replaces the proof; the

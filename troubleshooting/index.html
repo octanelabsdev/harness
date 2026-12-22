@@ -1323,7 +1323,7 @@ that user entry when run from a worktree whose project settings file isn't track
 <ul>
 <li>Check <code>.claude/harness.json</code> → <code>components</code>: the gate must be <code>true</code>. <code>verification_gate</code>,
   <code>pipeline_gate</code> and <code>review_gate</code> default <strong>off</strong> when the key is missing; <code>commit_gate</code> follows
-  <code>verification_gate</code>. (A repo with no <code>harness.json</code> at all gets
+  <code>verification_gate</code>, except its secrets check, which runs unless <code>commit_gate</code> is <code>false</code>. (A repo with no <code>harness.json</code> at all gets
   <a href="../configuration/#no-config-the-implicit-profile">the implicit profile</a>.)</li>
 <li>Check the path you edited is under <code>stack.impl_dirs</code> — only the implementation surface is gated.</li>
 <li>Confirm <code>jq</code> is installed (the hooks parse config with it).</li>

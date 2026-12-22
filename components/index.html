@@ -760,6 +760,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#review-recorder-review_record-subagentstop-hook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review recorder (review_record) — SubagentStop hook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#commit-gate-commit_gate-pretooluseposttooluse-hook" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1204,6 +1215,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#review-recorder-review_record-subagentstop-hook" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Review recorder (review_record) — SubagentStop hook
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#commit-gate-commit_gate-pretooluseposttooluse-hook" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1390,7 +1412,7 @@
 
 <h1 id="components-hooks-skills">Components: hooks &amp; skills<a class="headerlink" href="#components-hooks-skills" title="Permanent link">&para;</a></h1>
 <p>The harness ships <strong>hooks</strong> (run by the environment) and <strong>skills</strong> (invoked by the model). Seven
-hooks are toggled per project in <code>.claude/harness.json</code>, plus the opt-in <code>review_gate</code> layer of the
+hooks are toggled per project in <code>.claude/harness.json</code>, plus the <code>review_gate</code> layer of the
 Stop hook; the auto-bootstrap hook has no toggle (it runs before any config exists). Skills come with
 the plugin.</p>
 <h2 id="hooks">Hooks<a class="headerlink" href="#hooks" title="Permanent link">&para;</a></h2>
@@ -1409,7 +1431,8 @@ as <code>gh signoff</code>, fail after a green CI run. The exclude file is local
 committed changes; <code>HARNESS_NO_AUTOBOOTSTRAP=1</code> doesn't skip this step.</p>
 <h3 id="sessionstart-banner-session_banner">SessionStart banner (<code>session_banner</code>)<a class="headerlink" href="#sessionstart-banner-session_banner" title="Permanent link">&para;</a></h3>
 <p>Prints an environment-verified status line at the start of every session — the active config home's
-global ruleset, the harness config + stack, and your BYO agent count. Its whole point is to report
+global ruleset (optional: "none" is not an error), the harness config + stack, each gate that is on
+and whether it <strong>blocks</strong> or only <strong>warns</strong>, and your BYO agent count. Its whole point is to report
 <em>reality</em> rather than what the model remembers. You see it as a system message at session start, and
 the model gets the same text as context. Shown unless <code>components.session_banner</code> is <code>false</code>.</p>
 <h3 id="skill-nudge-skill_nudge-sessionstart-hook">Skill nudge (<code>skill_nudge</code>) — SessionStart hook<a class="headerlink" href="#skill-nudge-skill_nudge-sessionstart-hook" title="Permanent link">&para;</a></h3>
@@ -1437,8 +1460,8 @@ cache-read tokens) and warns <strong>once</strong> at each step: <strong>100K, 1
 fixed token counts rather than a share of the window, because cost tracks context size: on a 1M
 window a percentage step stays quiet until 750K, long after turns got expensive. You see a one-line
 <code>systemMessage</code> with the context size; the model gets <code>additionalContext</code> saying this is information, not an
-instruction to stop, and that it may suggest <code>/session-end</code>, <code>/clear</code>, <code>/session-start</code> at a natural
-break. A step re-arms if context drops back below it (after <code>/compact</code>); <code>/clear</code> starts a new
+instruction to stop, and that at a natural break it may offer to write down where the work stands so
+you can <code>/clear</code>. A step re-arms if context drops back below it (after <code>/compact</code>); <code>/clear</code> starts a new
 session, so it starts fresh. Shown unless <code>components.context_warning</code> is <code>false</code>.</p>
 <p>A story's <code>budget: S</code>, <code>M</code> or <code>L</code> in <code>.claude/current-story.yaml</code> makes the first, second or third step
 tell the model to stop at the next safe point and report what's done, what's left, and ask whether to
@@ -1458,7 +1481,10 @@ else, including leading zeros, is dropped, and if none are left the defaults app
 <code>test_command</code></strong> and <strong>blocks</strong> (<code>exit 2</code>) if it fails — a red test is a fact, not a judgment, so it
 is safe to block on. It also <strong>advises</strong> (never blocks) when a UI/impl change (per <code>ui_dirs</code>) shipped
 without a change under <code>operator_test_dir</code> — i.e. no operator-journey test. It short-circuits on
-<code>stop_hook_active</code> so it can never loop. Inert unless <code>components.verification_gate</code> is <code>true</code>. A git
+<code>stop_hook_active</code> so it can never loop. When the work in flight passes the split threshold (more than
+10 files or 400 lines against the last commit, new files included), it
+shows the user a <strong>LARGE CHANGE</strong> note suggesting smaller PRs before the review. The note never blocks
+and shows once per base commit. Inert unless <code>components.verification_gate</code> is <code>true</code>. A git
 repo with no <code>harness.json</code> runs it <strong>warn-only</strong> from the detected stack preset (see
 <a href="../configuration/#no-config-the-implicit-profile">configuration.md</a>).</p>
 <p>A <code>test_command</code> failure <strong>blocks by default</strong>. Rolling out gradually? <code>touch .claude/.verification-warn</code>
@@ -1483,12 +1509,14 @@ with everything it spawned. The wait is capped by <code>stack.test_lock_wait_sec
 are trimmed to fit inside the Stop hook's 1800s timeout. When the suite didn't actually run (lock held
 too long, timeout, bad settings), the gate blocks as <strong>UNVERIFIED</strong> or <strong>SETUP ERROR</strong>, never a silent
 pass. To run the suite by hand under the same lock: <code>tools/run_tests.sh -- bin/ci</code>.</p>
-<p><strong>Review layer (<code>components.review_gate</code>, opt-in, default off).</strong> When on, the same Stop hook also
-requires a <strong>verified blind-review artifact</strong> for the current diff: the <code>blind-review</code> skill writes
-<code>.claude/.review/current.json</code>, and <code>tools/review_verify.sh</code> refuses it unless its <code>diff_sha</code> matches
-the current tree and every finding cites a <code>file:line</code> actually in the diff (so a hand-written green
-result can't satisfy it). <code>verdict: changes-requested</code> or a missing/stale artifact <strong>blocks</strong>;
-<code>.claude/.verification-warn</code> downgrades it.</p>
+<p><strong>Review layer (<code>components.review_gate</code>, on for new installs).</strong> When on, the same Stop hook also
+requires a <strong>verified blind-review artifact</strong> for the current diff. The harness writes it, not the
+implementer: the review recorder (below) saves the reviewer's own report to <code>.claude/.review/current.json</code>.
+<code>tools/review_verify.sh</code> refuses the artifact unless it matches the stamp the recorder wrote beside the
+reviewer's transcript, its <code>diff_sha</code> matches the current tree, and every finding cites a
+<code>file:line</code> actually in the diff. So a file the implementer writes, rewords, or re-stamps can't satisfy
+it. A missing or stale artifact <strong>blocks</strong>; <code>verdict: changes-requested</code> ends the turn for the engineer (below); <code>.claude/.verification-warn</code>
+downgrades it.</p>
 <p><strong>Spec review.</strong> When <code>.claude/current-story.yaml</code> exists, the review layer also wants a second,
 separate report, <code>.claude/.review/spec.json</code>. A fresh blind reviewer sees only the diff and the card's
 acceptance criteria. It answers each criterion <code>met</code>, naming its evidence (a diff line or a test), or
@@ -1504,6 +1532,20 @@ or not, makes it stale. Findings are checked against the same base-relative diff
 validate after the commit. An artifact without a full-sha <code>base</code> is checked the old way: it is fresh
 only while the reviewed changes are uncommitted. This replaces the old <code>.claude/.last-review</code> check, which
 compared a model-written marker to HEAD and couldn't tell a real review from a claimed one.</p>
+<p><strong>The engineer picks the fixes.</strong> When a review asks for changes, the Stop gate doesn't send the agent
+back to fix them. It ends the turn with a <strong>REVIEW ASKS FOR CHANGES</strong> message that lists each finding,
+numbered, with its severity, category, <code>file:line</code>, and suggested fix. The engineer replies with the ones
+to fix, and the agent fixes those and runs a fresh review. No fix loop runs without a person in it, in
+auto mode too: the commit gate refuses the commit until a review passes, or until someone accepts the
+risk with <code>.claude/.verification-warn</code>. The <code>blind-review</code> skill also tells the agent to propose only
+critical findings, and to list improvement findings in the PR body as found but not fixed.</p>
+<h3 id="review-recorder-review_record-subagentstop-hook">Review recorder (<code>review_record</code>) — SubagentStop hook<a class="headerlink" href="#review-recorder-review_record-subagentstop-hook" title="Permanent link">&para;</a></h3>
+<p>Active when <code>components.review_gate</code> is on. When a subagent finishes and its final message is a review
+(a JSON object with <code>verdict</code> and <code>findings</code>), it stamps the review with the current <code>diff_sha</code> and <code>base</code>
+and writes <code>.claude/.review/current.json</code>, or <code>spec.json</code> when the review has <code>criteria</code>. It also writes
+the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
+reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
+Any other subagent's message is ignored.</p>
 <h3 id="commit-gate-commit_gate-pretooluseposttooluse-hook">Commit gate (<code>commit_gate</code>) — PreToolUse/PostToolUse hook<a class="headerlink" href="#commit-gate-commit_gate-pretooluseposttooluse-hook" title="Permanent link">&para;</a></h3>
 <p><code>git commit</code>, <code>git push</code> and <code>gh pr create</code> need a green <code>test_command</code> run on the exact tree being
 shipped. A pass is recorded against a hash of the working tree (untracked files included, ignored
@@ -1553,6 +1595,52 @@ current directory.</p>
 <code>tools/review_verify.sh</code> has to pass, as at Stop. This is checked before the suite, so a missing,
 stale or changes-requested review denies without a test run. A review stamped with its <code>base</code> stays
 fresh through the commit and the push, and any edit after it makes it stale.</p>
+<p><strong>A commit that adds a secret is denied</strong>, whatever files it touches, whether or not there is a
+<code>test_command</code>, and with <code>verification_gate</code> off. Only <code>components.commit_gate: false</code> turns it off. The gate scans the lines the commit adds, plus untracked files that aren't ignored
+(a <code>git add -A</code> in the same command would take them). It uses <a href="https://github.com/gitleaks/gitleaks">gitleaks</a>
+when it is installed, and the repo's <code>.gitleaks.toml</code> if there is one. Without gitleaks it checks a
+short list: private key headers, AWS access keys, GitHub tokens, Stripe live keys and Slack tokens.
+The deny names the file and the kind of secret, never the secret itself. A line with a
+<code>gitleaks:allow</code> comment is skipped, for test fixtures. Removing a secret isn't blocked, but a secret
+that was ever pushed has to be rotated as well.</p>
+<p><strong>A commit that fails the stack's security scanner is denied.</strong> The gate runs a scanner only when the
+commit touches what it checks, and only if the scanner is installed:</p>
+<table>
+<thead>
+<tr>
+<th>Stack</th>
+<th>Implementation change</th>
+<th>Dependency change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>rails</td>
+<td><code>bin/brakeman --quiet --no-pager --exit-on-warn --exit-on-error</code></td>
+<td><code>bin/bundler-audit</code> (Gemfile, Gemfile.lock); <code>bin/importmap audit</code> (config/importmap.rb)</td>
+</tr>
+<tr>
+<td>node</td>
+<td>—</td>
+<td><code>npm audit --audit-level=high</code> (package.json, package-lock.json)</td>
+</tr>
+<tr>
+<td>python</td>
+<td><code>bandit -r -lll &lt;impl_dirs&gt;</code></td>
+<td><code>pip-audit -r requirements.txt</code>, or <code>pip-audit .</code> for pyproject.toml</td>
+</tr>
+<tr>
+<td>go</td>
+<td>—</td>
+<td><code>govulncheck ./...</code> (go.mod, go.sum)</td>
+</tr>
+</tbody>
+</table>
+<p>A new advisory against a lockfile the commit didn't touch doesn't block it: that update is its own
+change. A Rails app whose <code>test_command</code> is <code>bin/ci</code> already runs these scanners, so the gate doesn't
+run them again. The deny shows the last 40 lines of the scanner's output. A false positive goes in
+the scanner's own ignore file (<code>config/brakeman.ignore</code>, <code>config/bundler-audit.yml</code>, …) with its reason, where
+the engineer reviews it in the diff.</p>
 <p><strong>On</strong> whenever <code>verification_gate</code> is on; set <code>components.commit_gate</code> to <code>false</code> to turn it off.
 <code>.claude/.verification-warn</code> downgrades it to a warning that never runs the suite. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.</p>
@@ -1620,7 +1708,7 @@ instructions only take effect when it's invoked (via the <code>Skill</code> tool
 The <code>skill_nudge</code> hook (above) is what makes the model reach for the matching skill on its own instead
 of waiting to be asked.</p>
 <h3 id="guardrails"><code>guardrails</code><a class="headerlink" href="#guardrails" title="Permanent link">&para;</a></h3>
-<p>A routing table plus eight reference playbooks. Read the one whose trigger just fired; cite a fired
+<p>A routing table plus nine reference playbooks. Read the one whose trigger just fired; cite a fired
 item's ID with one line of evidence.</p>
 <table>
 <thead>
@@ -1665,6 +1753,10 @@ item's ID with one line of evidence.</p>
 <tr>
 <td>planning/delegating, adding an abstraction/option/dependency/file, or a diff wider than the ask</td>
 <td>SCOPE</td>
+</tr>
+<tr>
+<td>writing code that takes input, checks who may do what, builds a query/command/path/URL/HTML, or handles secrets</td>
+<td>SECURITY</td>
 </tr>
 <tr>
 <td>surfacing a problem that isn't the current task</td>
@@ -1729,13 +1821,13 @@ dot-leader lines, <code>search</code> tags each hit with its PDF page (<code>p.N
 matching page outside the contents plus the next two.
 Agents can invoke this skill too (see <a href="../agents/">agents.md</a> → the bookshelf directive).</p>
 <h3 id="blind-review"><code>blind-review</code><a class="headerlink" href="#blind-review" title="Permanent link">&para;</a></h3>
-<p>Produces an independent, <strong>blind</strong> review of the current diff and writes the findings artifact the
-verification gate's review layer checks (<code>.claude/.review/current.json</code>). Blind = the reviewer sees the
+<p>Produces an independent, <strong>blind</strong> review of the current diff. The review recorder saves the reviewer's
+report as the artifact the verification gate's review layer checks (<code>.claude/.review/current.json</code>). Blind = the reviewer sees the
 diff, the rules, and ground-truth, but <strong>not</strong> the card/conversation/intent that produced the code —
 the framing that would prime it to rationalize the mistake. It delegates to your project's reviewer
-(BYO; Rails → <code>dhh-code-reviewer</code>), then records structured findings that <code>tools/review_verify.sh</code>
-re-checks against the diff. Load it when <code>review_gate</code> is on, or any time you want a verified review.
-With a current story it also runs the spec pass described above, writing <code>.claude/.review/spec.json</code>.</p>
+(BYO; Rails → <code>dhh-code-reviewer</code>), which ends with its findings as JSON. <code>tools/review_verify.sh</code>
+re-checks them against the diff. Load it when <code>review_gate</code> is on, or any time you want a verified review.
+With a current story it also runs the spec pass described above, recorded as <code>.claude/.review/spec.json</code>.</p>
 <h3 id="operator-tests"><code>operator-tests</code><a class="headerlink" href="#operator-tests" title="Permanent link">&para;</a></h3>
 <p>Tests that prove the operator finished the task the code exists for: name the task in plain English,
 name the observable outcome, name the test as the user story, assert that outcome, and walk the
@@ -1746,8 +1838,9 @@ being asked. Guardrails VERIFY item V14 checks that the report path is quoted be
 <h3 id="rca"><code>rca</code><a class="headerlink" href="#rca" title="Permanent link">&para;</a></h3>
 <p>The post-feature RCA, for every feature — not only the broken ones: what went wrong before it shipped
 and what caught it, the error class, the guard that prevents it, and what was claimed without
-verification. The same class twice means the fix is structural. Saved where your global CLAUDE.md says
-notes live; out-of-scope findings stay filed per VERIFY V13.</p>
+verification. The same class twice means the fix is structural. Saved where the project's or your
+notes live when they name a place, otherwise in the repo at <code>docs/rca/&lt;date&gt;-&lt;slug&gt;.md</code>, never in a temp
+folder; out-of-scope findings stay filed per VERIFY V13.</p>
 <h3 id="voice"><code>voice</code><a class="headerlink" href="#voice" title="Permanent link">&para;</a></h3>
 <p>Drafts messages the user sends under their own name from a voice profile (the <code>Voice profile: &lt;path&gt;</code>
 line in the global CLAUDE.md). With no profile it runs setup: asks for 3–5 real sent messages and a few

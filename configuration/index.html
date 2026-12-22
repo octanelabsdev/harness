@@ -1120,7 +1120,7 @@ inert.</p>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    "commit_gate":       true,   // PreToolUse — commit/push/PR needs a green test_command run on that tree (default: follows verification_gate)
 <a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    "pipeline_gate":     true,   // PreToolUse gate — DoR story required for feature edits
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    "guardrails_gate":   true,   // PreToolUse — first edit waits for the guardrails skill, denied up to 3 times (default on)
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    "review_gate":       false,  // Stop gate — require a verified blind-review artifact (opt-in, default off)
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    "review_gate":       true,   // Stop gate — require a verified blind-review artifact (on for new installs)
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    "assess_gate":       false   // with pipeline_gate: the card also needs an /assess decision (opt-in, default off)
 <a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a>  },
 <a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a>  "tracker": "fizzy",                          // fizzy (default), github, jira or local: see .claude/tracker.md
@@ -1183,12 +1183,13 @@ inert.</p>
 <li><strong><code>components</code></strong> — the toggleable hooks honor these. <code>session_banner</code>, <code>skill_nudge</code>, <code>context_warning</code> and
   <code>guardrails_gate</code> default to <strong>on</strong> unless set to <code>false</code> (the guardrails gate denies at most three times per
   context, so it can't wedge a session); the gates (<code>verification_gate</code>, <code>pipeline_gate</code>, <code>review_gate</code>, <code>assess_gate</code>) default
-  <strong>off</strong> when unconfigured. <code>assess_gate</code> works through the pipeline gate: with both on, a card that
+  <strong>off</strong> when the key is missing. A new install writes <code>review_gate: true</code>; an existing
+  <code>harness.json</code> keeps its value. <code>assess_gate</code> works through the pipeline gate: with both on, a card that
   passes the DoR lint also needs <code>stories/&lt;id&gt;.assessment/record.json</code> with your quoted decision, which
   the <code>assess</code> skill writes at hand-over (<a href="../guides/assess/">guide</a>). It follows the pipeline gate's warn
   and block modes. When on, the pipeline gate runs in <strong>warn</strong> mode, and the verification gate
   <strong>blocks</strong> on a <code>test_command</code> failure (opt down with <code>.claude/.verification-warn</code>). <code>review_gate</code>
-  (also part of the verification-gate Stop hook, opt-in) additionally requires a <strong>verified blind-review
+  (also part of the verification-gate Stop hook) additionally requires a <strong>verified blind-review
   artifact</strong> for the current diff — produced by the <code>blind-review</code> skill, checked by
   <code>tools/review_verify.sh</code>; same <code>.claude/.verification-warn</code> downgrade. <code>commit_gate</code> follows
   <code>verification_gate</code> unless set explicitly. It gates <code>git commit</code>, <code>git push</code> and <code>gh pr create</code> on a
@@ -1299,7 +1300,7 @@ clean-tree check. To share one with the team (for example <code>.pipeline-block<
 - <code>.claude/.small-fix</code> — declares independent small work that bypasses the pipeline gate.
 - <code>.claude/.pipeline-block</code> — promotes the pipeline gate from warn to <strong>block</strong> for this repo.
 - <code>.claude/.verification-warn</code> — downgrades the verification gate from <strong>block</strong> to warn-only for this repo.
-- <code>.claude/.review/current.json</code> — the blind-review findings artifact (written by the <code>blind-review</code> skill, verified by <code>tools/review_verify.sh</code>; required when <code>review_gate</code> is on).</p>
+- <code>.claude/.review/current.json</code> — the blind-review findings artifact (written by the <code>review_record</code> SubagentStop hook from the reviewer's report, never by hand; verified by <code>tools/review_verify.sh</code>; required when <code>review_gate</code> is on). <code>spec.json</code> beside it is the spec pass.</p>
 
 
 

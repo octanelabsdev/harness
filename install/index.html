@@ -1215,7 +1215,7 @@ only files it touches are under <code>.claude/</code>.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>./install.sh [TARGET]
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>  --stack NAME          rails | node | python | go | generic | &lt;path-to-custom.json&gt;
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a>  --components LIST     comma list of: session_banner,skill_nudge,context_warning,verification_gate,
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>                        pipeline_gate,review_gate  (default: the first five; review_gate is opt-in)
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a>                        pipeline_gate,review_gate  (default: all six)
 <a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a>  --local               enablement/config in settings.local.json (just you) instead of committed settings.json
 <a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a>  --no-plugin           only write .claude/harness.json; don't touch settings
 <a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a>  --ref REF             pin the marketplace to this tag/branch (default: v&lt;plugin.json version&gt;)
