@@ -211,6 +211,15 @@ With `components.review_gate` on, the blind review must also cover the tree bein
 stale or changes-requested review denies without a test run. A review stamped with its `base` stays
 fresh through the commit and the push, and any edit after it makes it stale.
 
+**A commit that adds a secret is denied**, whatever files it touches and whether or not there is a
+`test_command`. The gate scans the lines the commit adds, plus untracked files that aren't ignored
+(a `git add -A` in the same command would take them). It uses [gitleaks](https://github.com/gitleaks/gitleaks)
+when it is installed, and the repo's `.gitleaks.toml` if there is one. Without gitleaks it checks a
+short list: private key headers, AWS access keys, GitHub tokens, Stripe live keys and Slack tokens.
+The deny names the file and the kind of secret, never the secret itself. A line with a
+`gitleaks:allow` comment is skipped, for test fixtures. Removing a secret isn't blocked, but a secret
+that was ever pushed has to be rotated as well.
+
 **On** whenever `verification_gate` is on; set `components.commit_gate` to `false` to turn it off.
 `.claude/.verification-warn` downgrades it to a warning that never runs the suite. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.

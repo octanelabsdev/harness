@@ -47,7 +47,6 @@ harness_load_cfg
 [ "$(hcfg '.components."commit_gate"' "$(hcfg '.components."verification_gate"' 'false')")" = true ] || exit 0
 raw_cmd="$(hcfg '.stack.test_command' '')"
 test_cmd="$(harness_resolve_test_command "$repo" "$raw_cmd" "$(hcfg '.stack.name' '')")"
-[ -n "$test_cmd" ] || exit 0
 
 common=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir 2>/dev/null) || exit 0
 pending="$common/harness-test-pending"
@@ -88,6 +87,42 @@ ship_kind() {
   elif printf '%s' "$s" | grep -qE "${git_re}push([[:space:]]|$)|(^|[;&|(]|[[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"; then echo push
   fi
 }
+
+# A commit that adds a secret is refused, test_command or not: once pushed, a secret has to be rotated,
+# not just deleted. gitleaks scans when it is installed; otherwise a short list of key shapes. Both skip
+# a line marked `gitleaks:allow`.
+scan_secrets() {
+  if command -v gitleaks >/dev/null 2>&1; then
+    (cd "$repo" && gitleaks stdin --no-banner --redact -l error -f json -r - --exit-code 0 2>/dev/null) |
+      jq -r '.[]? | .RuleID' | sort -u
+  else
+    grep -IoE -- '-----BEGIN ([A-Z]+ )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{60,}|[sr]k_live_[0-9A-Za-z]{20,}|xox[abprs]-[0-9A-Za-z-]{10,}' |
+      sed -E 's/^-----BEGIN.*/private-key/; s/^AKIA.*/aws-access-key/; s/^(gh[pousr]_|github_pat_).*/github-token/; s/^[sr]k_live_.*/stripe-live-key/; s/^xox.*/slack-token/' | sort -u
+  fi
+}
+secret_hits() {
+  local base f
+  base=$(git -C "$repo" rev-parse -q --verify HEAD) || base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
+  { git -C "$repo" diff --name-only "$base"; git -C "$repo" ls-files -o --exclude-standard; } 2>/dev/null | sort -u |
+  while IFS= read -r f; do
+    [ -f "$repo/$f" ] || continue
+    if git -C "$repo" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+      git -C "$repo" diff --no-color -U0 "$base" -- "$f" | sed -n '/^+++ /d; s/^+//p'
+    else cat "$repo/$f"; fi | grep -v 'gitleaks:allow' | scan_secrets | sed "s|^|  $f: |"
+  done
+}
+if [ "$event" = PreToolUse ] && [ "$(ship_kind "$cmd")" = commit ] && hits="$(secret_hits)" && [ -n "$hits" ]; then
+  msg="COMMIT GATE — the change adds what looks like a secret:
+$hits
+Move it to an environment variable or the app's credential store and keep it out of the commit. If it was ever committed or pushed, rotate it. For a false positive such as a test fixture, add a \`gitleaks:allow\` comment on its line."
+  if [ -f "$repo/.claude/.verification-warn" ]; then
+    jq -n --arg c "$msg [warn only — remove .claude/.verification-warn to enforce]" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
+  else
+    jq -n --arg r "$msg" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  fi
+  exit 0
+fi
+[ -n "$test_cmd" ] || exit 0
 
 case "$event" in
   PostToolUse)

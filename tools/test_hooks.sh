@@ -1449,6 +1449,46 @@ cg_post="$(jq -r '[.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[].
 [ "$cg_pre" = 1800 ] && [ "$cg_post" = 1 ] && ok "hooks.json routes Bash Pre/PostToolUse to the gate, with room to run the suite" || no "commit_gate routing: pre timeout=$cg_pre post=$cg_post"
 rm -rf "$R" "$CG_TMP"
 
+# ---- commit_gate: a commit that adds a secret is refused, with or without gitleaks ----
+echo "commit_gate secrets:"
+SK_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-sktest.XXXXXX")"
+mkdir -p "$SK_TMP/bin"; ln -s "$(command -v jq)" "$SK_TMP/bin/jq"
+SR="$(mkrepo '{"components":{"verification_gate":true}}')"
+printf 'readme\n' > "$SR/docs/a.md"; git -C "$SR" add -A && git -C "$SR" commit -qm base
+token="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 36)"
+run_sk() { # run_sk <PATH> <command>
+  PATH="$1" TMPDIR="$SK_TMP" CLAUDE_PROJECT_DIR="$SR" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg c "$2" --arg d "$SR" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+}
+scanners=("$SK_TMP/bin:/usr/bin:/bin")
+command -v gitleaks >/dev/null && scanners=("$PATH" "${scanners[@]}")
+for p in "${scanners[@]}"; do
+  [ "$p" = "$PATH" ] && via=gitleaks || via="built-in patterns"
+  printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
+  OUT="$(run_sk "$p" 'git commit -am "docs"')"
+  denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ! grep -qF "$token" <<< "$OUT" &&
+    ok "($via) a docs-only commit that adds a token is refused, naming the file but not the token" || no "($via) token commit: $OUT"
+  git -C "$SR" checkout -q -- docs/a.md
+  body="$(LC_ALL=C tr -dc 'A-Za-z0-9+/' < /dev/urandom | head -c 64)"
+  printf '%s\n%s\n%s\n' "-----BEGIN RSA PRIVATE KEY""-----" "$body" "-----END RSA PRIVATE KEY""-----" > "$SR/deploy.pem"
+  OUT="$(run_sk "$p" 'git add -A && git commit -m "add key"')"
+  denied "$OUT" && grep -q "deploy.pem" <<< "$OUT" && ok "($via) a new untracked file holding a private key is refused" || no "($via) untracked key: $OUT"
+  rm -f "$SR/deploy.pem"
+  printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"
+  OUT="$(run_sk "$p" 'git commit -am "fixture"')"
+  [ -z "$OUT" ] && ok "($via) a line marked gitleaks:allow passes" || no "($via) gitleaks:allow refused: $OUT"
+  git -C "$SR" checkout -q -- docs/a.md
+done
+printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"; git -C "$SR" commit -qam fixture
+sed -i.bak '/gitleaks:allow/d' "$SR/docs/a.md"; rm -f "$SR/docs/a.md.bak"
+OUT="$(run_sk "${scanners[0]}" 'git commit -am "remove the token"')"
+[ -z "$OUT" ] && ok "a commit that removes a secret isn't refused" || no "removal refused: $OUT"
+touch "$SR/.claude/.verification-warn"; printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
+OUT="$(run_sk "${scanners[0]}" 'git commit -am "x"')"
+! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades the secrets check to a warning" || no "secrets warn mode: $OUT"
+command -v gitleaks >/dev/null || echo "  (gitleaks is not installed: only the built-in patterns were tested)"
+rm -rf "$SK_TMP" "$SR"
+
 # ---- commit_gate + verification_gate: a Stop pass carries to the commit; the review must cover the tree ----
 echo "commit_gate handoff and review:"
 HO_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-hotest.XXXXXX")"
