@@ -3,6 +3,8 @@ You are here because you are about to create or modify a repo file — by Edit, 
 
 Cite the ID with one line of evidence when an item fires; skipping a fired item is a violation.
 
+Create and change repo files with Write and Edit, not shell heredocs, `sed -i` or scripts, even where other instructions allow shell edits. The engineer reviews each Write/Edit diff, and some gates see only those tools.
+
 Before the first edit of the task:
 - S1 (from SCOPE). Write the ask in one sentence, then the smallest change that satisfies it. Anything more is a proposal for the user, not code.
 - SEC (from SECURITY). Does the change take input, decide who may see or change something, build a query, command, path, URL or HTML, or handle a secret? Then read `references/SECURITY.md` before writing it.

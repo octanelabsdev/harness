@@ -7,23 +7,39 @@
 # With components.assess_gate also on, the card needs stories/<id>.assessment/record.json with the
 # owner's decision (written by the assess skill's hand-over).
 # Per-repo: WARN (default) / BLOCK (touch .claude/.pipeline-block).
+# It also runs on Stop and checks the working tree, because a file written from Bash (a heredoc, a
+# script) never passes through Edit/Write. Auto mode tells the model to write files that way.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
 
 input=$(cat)
-file_path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
-[ -z "$file_path" ] && exit 0
+event=$(printf '%s' "$input" | jq -r '.hook_event_name // empty' 2>/dev/null)
 
-component_on pipeline_gate || exit 0   # inert unless enabled for this project
-
-dir=$(dirname "$file_path"); [ -d "$dir" ] || dir="$PWD"
-repo=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0   # non-repo path -> allow
-rel="${file_path#"$repo"/}"
-
-path_under "$rel" impl_dirs || exit 0   # only gate the implementation surface
+if [ "$event" = Stop ]; then
+  [ "$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null)" = true ] && exit 0
+  component_on pipeline_gate || exit 0
+  repo="$(harness_repo)"; cd "$repo" 2>/dev/null || exit 0
+  rel=""
+  while IFS= read -r line; do
+    p="${line:3}"; p="${p%% -> *}"
+    if path_under "$p" impl_dirs; then rel="$p"; break; fi
+  done < <(git status --porcelain -uall 2>/dev/null)
+  [ -n "$rel" ] || exit 0
+else
+  file_path=$(printf '%s' "$input" | jq -r '.tool_input.file_path // empty' 2>/dev/null)
+  [ -z "$file_path" ] && exit 0
+  component_on pipeline_gate || exit 0   # inert unless enabled for this project
+  dir=$(dirname "$file_path"); [ -d "$dir" ] || dir="$PWD"
+  repo=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || exit 0   # non-repo path -> allow
+  rel="${file_path#"$repo"/}"
+  path_under "$rel" impl_dirs || exit 0   # only gate the implementation surface
+fi
 
 cdir="$repo/.claude"
-emit()   { jq -n --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'; }
+emit() {
+  if [ "$event" = Stop ]; then printf '%s\n' "$2" >&2; exit 2; fi
+  jq -n --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:$d,permissionDecisionReason:$r}}'
+}
 # Warn/advisory channel: surface a message WITHOUT deciding. Emitting no permissionDecision and
 # exiting 0 leaves the user's normal edit-permission flow intact (verified against the hooks guide:
 # "Exit 0 … for a PreToolUse hook this doesn't approve the tool call: the normal permission flow
@@ -31,7 +47,10 @@ emit()   { jq -n --arg d "$1" --arg r "$2" '{hookSpecificOutput:{hookEventName:"
 # to get the text to Claude on PreToolUse (hooks guide: additionalContext is kept and passed to
 # Claude); single-hook surfacing isn't spelled out, so treat message visibility as best-effort — the
 # no-auto-approve guarantee does NOT depend on it.
-advise() { jq -n --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'; }
+advise() {
+  if [ "$event" = Stop ]; then jq -n --arg m "$1" '{systemMessage:$m}'; return; fi
+  jq -n --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
+}
 
 # (a) explicit small-fix escape hatch — allowed, but surfaced every time so it can't hide
 if [ -f "$cdir/.small-fix" ]; then

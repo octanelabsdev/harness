@@ -34,6 +34,9 @@ run_pre() { # run_pre <repo> <abs-file-path> -> hook stdout
 {"tool_input":{"file_path":"$2"}}
 EOF
 }
+run_stop() { # run_stop <repo> [stop_hook_active]
+  CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/pipeline_gate.sh" <<< "{\"hook_event_name\":\"Stop\",\"stop_hook_active\":${2:-false}}"
+}
 
 # ---- pipeline_gate (PreToolUse) ----
 echo "pipeline_gate:"
@@ -77,6 +80,9 @@ out_of_scope:
 YAML
 out="$(run_pre "$R" "$R/lib/foo.rb")"
 [ -z "$out" ] && ok "DoR-passing story (dor_lint exit 0): silent allow" || no "passing story: expected silence, got: $out"
+echo 'x = 1' > "$R/lib/foo.rb"
+out="$(run_stop "$R" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "Stop: a passing story backs files written outside Edit/Write" || no "Stop + passing story: expected silence, got rc=$rc: $out"
 
 # NOT-READY story (dor_lint exit 1) -> warn advises, still no decision (no auto-approve)
 cat > "$R/.claude/current-story.yaml" <<'YAML'
@@ -104,6 +110,25 @@ touch "$R/.claude/.pipeline-block"
 out="$(run_pre "$R" "$R/lib/foo.rb")"
 [ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)" = deny ] && ok "NOT-READY story + block: denies" || no "NOT-READY block: expected deny"
 rm -f "$R/.claude/.pipeline-block" "$R/.claude/current-story.yaml"
+
+# Stop: a file written from Bash never reaches the Edit/Write check, so the working tree is checked.
+out="$(run_stop "$R" 2>/dev/null)"; rc=$?
+[ "$rc" = 0 ] && [ "$(printf '%s' "$out" | jq -r '.systemMessage // ""' | grep -c 'PIPELINE GATE (warn)')" = 1 ] \
+  && ok "Stop warn: changed impl file with no story -> message to the user, turn ends" || no "Stop warn: rc=$rc out=$out"
+touch "$R/.claude/.pipeline-block"
+err="$(run_stop "$R" 2>&1 >/dev/null)"; rc=$?
+[ "$rc" = 2 ] && printf '%s' "$err" | grep -q 'lib/foo.rb' && ok "Stop block: exit 2 naming the changed file" || no "Stop block: rc=$rc err=$err"
+out="$(run_stop "$R" true 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "Stop: stop_hook_active -> no second block" || no "Stop loop guard: rc=$rc $out"
+rm -f "$R/lib/foo.rb"; echo 'x' > "$R/test/system/foo_test.rb"
+out="$(run_stop "$R" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "Stop: only tests changed -> silent" || no "Stop tests-only: rc=$rc $out"
+rm -f "$R/.claude/.pipeline-block" "$R/test/system/foo_test.rb"
+O="$(mkrepo '{"components":{"pipeline_gate":false},"stack":{"impl_dirs":["lib"]}}')"
+echo 'x = 1' > "$O/lib/foo.rb"
+out="$(run_stop "$O" 2>&1)"; rc=$?
+[ "$rc" = 0 ] && [ -z "$out" ] && ok "Stop: pipeline_gate off -> silent" || no "Stop gate off: rc=$rc $out"
+rm -rf "$O"
 
 # assess_gate: a DoR-passing card also needs stories/<id>.assessment/record.json with a decision.
 ACFG='{"components":{"pipeline_gate":true,"assess_gate":true},"stack":{"impl_dirs":["lib"],"ui_dirs":["app"],"operator_test_dir":"test/system","test_command":""}}'
