@@ -881,6 +881,10 @@ jq -e '.systemMessage | test("HARNESS CHECK") and test("stack: rails")' <<< "$OU
 jq -e '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("HARNESS CHECK"))' <<< "$OUT" >/dev/null 2>&1 \
   && ok "the model still gets the banner as SessionStart additionalContext" \
   || no "model context lost the banner: $OUT"
+V="$(jq -r .version "$HOOKS/../.claude-plugin/plugin.json")"
+jq -e --arg v "$V" '.systemMessage | contains("version          : " + $v)' <<< "$OUT" >/dev/null 2>&1 \
+  && ok "the banner shows the loaded harness version ($V)" \
+  || no "banner doesn't show version $V: $OUT"
 printf '{"components":{"session_banner":false}}' > "$R/.claude/harness.json"
 OUT="$(CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/session_start_banner.sh")"; RC=$?
 [ -z "$OUT" ] && [ "$RC" = 0 ] && ok "components.session_banner:false prints nothing" || no "banner shown while disabled (rc=$RC): $OUT"
