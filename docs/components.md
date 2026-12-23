@@ -239,7 +239,10 @@ the scanner's own ignore file (`config/brakeman.ignore`, `config/bundler-audit.y
 the engineer reviews it in the diff.
 
 **On** whenever `verification_gate` is on; set `components.commit_gate` to `false` to turn it off.
-`.claude/.verification-warn` downgrades it to a warning that never runs the suite. Its PreToolUse
+`.claude/.verification-warn` downgrades it to a warning that never runs the suite. In warn mode every
+failed check is reported together (secrets, scanners, review, test run), so one old scanner finding
+can't hide a missing review. A scanner finding that was there before the change is the engineer's call:
+the agent asks before fixing it. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.
 
 ### Pipeline gate (`pipeline_gate`) — PreToolUse and Stop hook

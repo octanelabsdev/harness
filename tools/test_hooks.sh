@@ -1599,7 +1599,19 @@ denied "$OUT" && grep -q "govulncheck ./..." <<< "$OUT" && ok "go: a new go.sum 
 touch "$GR/.claude/.verification-warn"
 OUT="$(run_sc "$GR" 'git add -A && git commit -m deps')"
 ! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades a scanner finding to a warning" || no "scan warn mode: $OUT"
-rm -rf "$GR" "$SC_TMP"
+rm -rf "$GR"
+
+WR="$(mkrepo '{"components":{"verification_gate":true,"review_gate":true},"stack":{"name":"rails","impl_dirs":["app"],"test_command":"true"}}')"
+mkdir -p "$WR/bin" "$WR/app"; stub "$WR/bin/brakeman" brakeman; stub "$WR/bin/bundler-audit" bundler-audit
+printf 'gems\n' > "$WR/Gemfile.lock"; git -C "$WR" add -A && git -C "$WR" commit -qm base
+touch "$WR/.claude/.verification-warn"; printf 'gems v2\n' > "$WR/Gemfile.lock"; printf 'class X; end\n' > "$WR/app/x.rb"
+: > "$SC_TMP/fail-bundler-audit"
+OUT="$(run_sc "$WR" 'git add -A && git commit -m x')"
+ctx="$(jq -r '.hookSpecificOutput.additionalContext // ""' <<< "$OUT")"
+! denied "$OUT" && grep -q "bin/bundler-audit" <<< "$ctx" && grep -q "blind review" <<< "$ctx" && grep -q "no green" <<< "$ctx" \
+  && ok "warn mode: an old scanner finding doesn't hide the missing review or test run" || no "warn mode hid a check: $OUT"
+grep -q "tell the engineer and ask" <<< "$ctx" && ok "the scan message says to ask before fixing a finding that was already there" || no "scan wording: $ctx"
+rm -rf "$WR" "$SC_TMP"
 
 # ---- commit_gate + verification_gate: a Stop pass carries to the commit; the review must cover the tree ----
 echo "commit_gate handoff and review:"
