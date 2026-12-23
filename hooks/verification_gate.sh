@@ -56,8 +56,8 @@ if [ -n "$ui" ] && [ -n "$op_test" ] && [ -z "$op_changed" ]; then
   op_note="Operator-task test: implementation UI changed but no $op_test/ change. Add a test that walks the operator's journey (act -> assert the observable outcome), not just an internal-state check."
 fi
 
-# Advisory (never blocks): past the split threshold a change is hard to review well. It goes to the user
-# as a systemMessage, once per base commit, since stderr from a Stop hook that exits 0 reaches no one.
+# Past the split threshold a change is hard to review well. Once per base commit, the turn goes back to
+# the agent to put a split plan to the engineer and ask, in warn mode too: it is a question, not a guard.
 split_note=""
 read -r size_files size_lines < <(harness_diff_size "$repo")
 split_base="$(git rev-parse --verify -q HEAD || echo none)"
@@ -65,7 +65,8 @@ split_marker=.claude/.review/split-advised
 if { [ "$size_files" -gt 10 ] || [ "$size_lines" -gt 400 ]; } \
    && [ "$(cat "$split_marker" 2>/dev/null || true)" != "$split_base" ]; then
   split_files_word=files; [ "$size_files" = 1 ] && split_files_word=file
-  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than 10 files or 400 lines). A change this size is hard to review well. Consider splitting it into smaller PRs before the review."
+  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than 10 files or 400 lines). A change this size is hard to review well.
+Before the review, stop and ask the engineer. Propose a concrete split: which files go in each PR, in what order, each part able to ship on its own. Then ask: split as proposed, or continue as one change? Start the review only after they answer."
 fi
 
 # Layer 0 — run the canonical test_command and BLOCK on failure (deterministic, unfakeable).
@@ -125,6 +126,13 @@ if [ -n "$test_cmd" ] || [ "$raw_cmd" = auto ]; then
   fi
 fi
 
+# Stderr on exit 2 reaches the model; a systemMessage reaches only the user, who then had nothing to answer.
+if [ -n "$split_note" ]; then
+  mkdir -p .claude/.review && printf '%s\n' "$split_base" > "$split_marker" || true
+  printf '%s\n' "$split_note" >&2
+  exit 2
+fi
+
 # Layer 2 (opt-in via components.review_gate) — a blind review must exist for THIS exact diff, recorded
 # from the reviewer and verified against it. review_verify.sh exits 0=pass, 1=changes-requested,
 # 2=missing/invalid, 3=stale; spec_verify.rb answers the same way for the spec pass.
@@ -170,10 +178,6 @@ if [ -n "$review_asks" ]; then
   user_msg="REVIEW ASKS FOR CHANGES — the agent stopped so you can choose what to fix.
 $review_asks
 Reply with the findings to fix (for example \"fix 1 and 3\"). Commits stay blocked until a review passes, or until you accept the risk for this repo (touch .claude/.verification-warn)."
-fi
-if [ -n "$split_note" ]; then
-  user_msg="${user_msg:+$user_msg$'\n\n'}$split_note"
-  mkdir -p .claude/.review && printf '%s\n' "$split_base" > "$split_marker" || true
 fi
 [ -n "$user_msg" ] && jq -nc --arg m "$user_msg" '{systemMessage: $m}'
 
