@@ -150,7 +150,8 @@ critical findings, and to list improvement findings in the PR body as found but 
 
 ### Review recorder (`review_record`) — SubagentStop hook
 Active when `components.review_gate` is on. When a subagent finishes and its final message is a review
-(a JSON object with `verdict` and `findings`), it stamps the review with the current `diff_sha` and `base`
+(a JSON object with `verdict` and `findings`), or its final message is a note and the review came back
+through its last `SubagentHandback` call, it stamps the review with the current `diff_sha` and `base`
 and writes `.claude/.review/current.json`, or `spec.json` when the review has `criteria`. It also writes
 the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
 reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
