@@ -22,6 +22,9 @@ Before writing or delegating a test:
    it; they never replace it.
 5. **One walk-the-journey test per feature:** the operator's real sequence, visit -> click -> fill ->
    submit -> see the result, through a system/end-to-end/integration test where the stack has one.
+6. **Sign-in or account-security changes get one abuse journey too:** user A starts the flow and signs
+   out, user B signs in on the same browser, and the test asserts B sees nothing of A's (no pending
+   key, no half-finished step, no A data).
 
 Failure messages name the user-visible regression ("admin can no longer see pending invitations"), not
 only expected/actual values.

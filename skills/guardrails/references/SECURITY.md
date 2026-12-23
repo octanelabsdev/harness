@@ -1,5 +1,5 @@
 <!-- guardrails v1 | SECURITY playbook -->
-You are here because you are about to write or change code that: takes input from a user, a request, a file, or another system; decides who may see or change something; builds a query, a shell command, a file path, a URL, or HTML; handles a secret, a token, a password, or personal data; or adds a dependency.
+You are here because you are about to write or change code that: takes input from a user, a request, a file, or another system; decides who may see or change something; builds a query, a shell command, a file path, a URL, or HTML; handles a secret, a token, a password, or personal data; signs a user in or out or changes how an account is protected; or adds a dependency.
 
 Agent-written code misses security issues in a predictable way: it makes the feature work for the person in front of it and never asks what a different person, or a hostile one, could do with the same endpoint. Tests pass because tests use honest input. These items are the questions an attacker asks first.
 
@@ -15,6 +15,7 @@ Echo protocol: for each item that applies, write one line — `SEC<n>: PASS — 
 - SEC8. Secrets stay out of code, logs, and errors. Read them from the environment or the credential store. Filter passwords, tokens, and personal data from logs and error reports. A secret that was committed is rotated, not just deleted.
 - SEC9. Use the platform's crypto. Use secure random (`SecureRandom`, `secrets`, `crypto.randomBytes`) for tokens, a slow hash (bcrypt, argon2) for passwords, and a constant-time compare for tokens. Never write your own.
 - SEC10. A new dependency is maintained and has no known vulnerability. Name its last release and run the stack's audit (`bundle audit`, `npm audit`, `pip-audit`, `govulncheck`) when one is available.
+- SEC11. Sign-in, sign-out, and account security. Nothing from one user's visit is left for the next user on the same browser. Sign-in and sign-out reset the whole session (Rails: `reset_session`; the Rails 8 authentication generator does not do this). Keep pending per-user state, such as a 2FA setup key or a reset token, in the database under that user, not in the session or a cookie. Ask for the current password before a security change: 2FA on or off, email, password, recovery codes. Rate-limit every check of a password, code, or token. Add a test where user A starts the flow, signs out, user B signs in on the same browser, and B sees nothing of A's.
 
 --- reference ---
 

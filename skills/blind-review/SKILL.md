@@ -38,6 +38,8 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
    - **Correctness:** does it do what the code says it does, on real inputs?
    - **Security:** the questions in `${CLAUDE_PLUGIN_ROOT}/skills/guardrails/references/SECURITY.md`
      (hand it that file). Anything someone could exploit is `critical`, category `security`.
+     When the diff touches sign-in, sessions, or account security, tell it to walk two users through
+     one browser: A starts the flow and signs out, B signs in, and B must see nothing of A's.
    - **Needless complexity:** branches, layers, options, or helpers the change doesn't need. Category
      `complexity`, with the simpler version in `suggested_fix`. Severity `improvement` unless it hides a bug.
 

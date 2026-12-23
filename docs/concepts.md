@@ -31,7 +31,7 @@ stronger in combination.
    path is live/costly), `MECHANISM` (concluding code is wrong or planning on external behavior),
    `PRECEDENT` (following or extending existing code — classify its history, check it against current practice), `SCOPE`
    (planning or adding beyond the ask — build the smallest change, propose the extras), `SECURITY`
-   (input, authorization, queries, secrets — the questions an attacker asks first).
+   (input, authorization, queries, secrets, sign-in and sessions — the questions an attacker asks first).
 
 4. **The PM pipeline** (two skills + a lint) — `story-writer` turns a requirement into a
    Definition-of-Ready card (never inventing boundaries; running a deterministic DoR lint), and
