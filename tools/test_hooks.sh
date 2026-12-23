@@ -1199,6 +1199,34 @@ OUT="$(gg_bash w2 "cd $WT; echo x > .claude/.small-fix")"
 denied "$OUT" && ok "a Bash write into a sibling worktree is still gated" || no "sibling worktree Bash write let through: $OUT"
 git -C "$R" worktree remove --force "$WT" 2>/dev/null; rm -rf "$WT"
 
+# Run 4, 2026-12-22: the first write was this Python heredoc, and every write after it went through Bash.
+run4_write="cd $R; python3 - <<'E'
+p='Gemfile';s=open(p).read()
+s=s.replace(a,a+'gem \"rotp\"');open(p,'w').write(s)
+E
+bundle install 2>&1 | tail -4"
+run_gg sh1 Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(gg_bash sh1 "$run4_write")"
+denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "with guardrails loaded, the first shell rewrite of a repo file (run 4's Python heredoc) is refused" || no "run 4 write not refused: $OUT"
+OUT="$(gg_bash sh1 "$run4_write")"
+[ -z "$OUT" ] && ok "the same shell rewrite goes through the second time" || no "second shell rewrite refused: $OUT"
+run_gg sh2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+for cmd in "git commit -F - <<'EOF'
+Move x -> y
+EOF" "cp app/a.rb app/b.rb" "bin/rails test > tmp/test.log 2>&1" "cat > /tmp/notes.md <<E
+x
+E" "bin/rails g migration AddX"; do
+  OUT="$(gg_bash sh2 "$cmd")"
+  [ -z "$OUT" ] && ok "not a shell rewrite of file contents: ${cmd%%$'\n'*}" || no "refused as a shell rewrite: $cmd"
+done
+OUT="$(gg_bash sh2 "cat > app/x.rb <<E
+x
+E")"
+denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "a heredoc written into a repo file is a shell rewrite" || no "heredoc into the repo not refused: $OUT"
+run_gg sh3 Skill '{"skill":"harness:guardrails"}' rev1 > /dev/null
+OUT="$(run_gg sh3 Bash '{"command":"sed -i s/a/b/ app/x.rb"}' rev1)"
+[ -z "$OUT" ] && ok "a subagent's shell rewrite isn't refused" || no "subagent shell rewrite refused: $OUT"
+
 run_compact() { # run_compact <session> -> the SessionStart(compact) event
   TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/guardrails_gate.sh" <<< \
     "$(jq -nc --arg s "$1" --arg p "$T" '{session_id:$s,hook_event_name:"SessionStart",source:"compact",transcript_path:$p}')"
