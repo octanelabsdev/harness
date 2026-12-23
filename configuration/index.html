@@ -1118,7 +1118,7 @@ inert.</p>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a>    "context_warning":   true,   // UserPromptSubmit warning at 100K/150K/250K tokens (default on)
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a>    "verification_gate": true,   // Stop gate — runs test_command; blocks on failure
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a>    "commit_gate":       true,   // PreToolUse — commit/push/PR needs a green test_command run on that tree (default: follows verification_gate)
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    "pipeline_gate":     true,   // PreToolUse gate — DoR story required for feature edits
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a>    "pipeline_gate":     true,   // DoR story required for feature edits (before Edit/Write, and at Stop)
 <a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a>    "guardrails_gate":   true,   // PreToolUse — first edit waits for the guardrails skill, denied up to 3 times (default on)
 <a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a>    "review_gate":       true,   // Stop gate — require a verified blind-review artifact (on for new installs)
 <a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a>    "assess_gate":       false   // with pipeline_gate: the card also needs an /assess decision (opt-in, default off)

@@ -782,10 +782,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#pipeline-gate-pipeline_gate-pretooluse-hook" class="md-nav__link">
+  <a href="#pipeline-gate-pipeline_gate-pretooluse-and-stop-hook" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pipeline gate (pipeline_gate) — PreToolUse hook
+        Pipeline gate (pipeline_gate) — PreToolUse and Stop hook
       
     </span>
   </a>
@@ -1237,10 +1237,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#pipeline-gate-pipeline_gate-pretooluse-hook" class="md-nav__link">
+  <a href="#pipeline-gate-pipeline_gate-pretooluse-and-stop-hook" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pipeline gate (pipeline_gate) — PreToolUse hook
+        Pipeline gate (pipeline_gate) — PreToolUse and Stop hook
       
     </span>
   </a>
@@ -1644,13 +1644,18 @@ the engineer reviews it in the diff.</p>
 <p><strong>On</strong> whenever <code>verification_gate</code> is on; set <code>components.commit_gate</code> to <code>false</code> to turn it off.
 <code>.claude/.verification-warn</code> downgrades it to a warning that never runs the suite. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.</p>
-<h3 id="pipeline-gate-pipeline_gate-pretooluse-hook">Pipeline gate (<code>pipeline_gate</code>) — PreToolUse hook<a class="headerlink" href="#pipeline-gate-pipeline_gate-pretooluse-hook" title="Permanent link">&para;</a></h3>
-<p>Before an <code>Edit</code>/<code>Write</code> to the implementation surface (<code>impl_dirs</code>), it requires either:
+<h3 id="pipeline-gate-pipeline_gate-pretooluse-and-stop-hook">Pipeline gate (<code>pipeline_gate</code>) — PreToolUse and Stop hook<a class="headerlink" href="#pipeline-gate-pipeline_gate-pretooluse-and-stop-hook" title="Permanent link">&para;</a></h3>
+<p>Before an <code>Edit</code>/<code>Write</code> to the implementation surface (<code>impl_dirs</code>), and again when a turn ends with
+implementation files changed in the working tree, it requires either:
 - a story at <code>.claude/current-story.yaml</code> that PASSES the DoR lint (<code>dor_lint</code> exit 0 — the gate runs it; the verdict is computed, not a self-written stamp), or
 - <code>.claude/.small-fix</code> (an explicit, surfaced escape hatch for genuinely independent small work).</p>
 <p>Tests, config, docs, and <code>.claude/</code> are never gated. <strong>Warn</strong> by default (advises without deciding —
 it never auto-approves the edit); <code>touch .claude/.pipeline-block</code> to <strong>block</strong>. Inert unless
 <code>components.pipeline_gate</code> is <code>true</code>.</p>
+<p>The Stop check exists because files written from Bash (a heredoc, <code>sed -i</code>, a script) never reach the
+<code>Edit</code>/<code>Write</code> check, and in auto mode Claude Code tells the model to write files that way. At the end
+of the turn, a warning reaches you as a message; in block mode the turn doesn't end until there is a
+passing story or <code>.claude/.small-fix</code>.</p>
 <h3 id="guardrails-gate-guardrails_gate-pretooluse-hook">Guardrails gate (<code>guardrails_gate</code>) — PreToolUse hook<a class="headerlink" href="#guardrails-gate-guardrails_gate-pretooluse-hook" title="Permanent link">&para;</a></h3>
 <p>The first edit in a session (or in a subagent) waits until the <code>guardrails</code> skill is loaded. If the
 transcript has no <code>guardrails</code> Skill call, the first <code>Edit</code>/<code>Write</code>/<code>MultiEdit</code>/<code>NotebookEdit</code>, or
