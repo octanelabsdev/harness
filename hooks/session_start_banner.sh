@@ -35,20 +35,7 @@ else
   cfgline="NOT configured (run the harness installer)"
 fi
 
-# Each gate that is on, and whether it blocks or only warns, so nobody mistakes a warning for a guard.
-gates=()
-if component_on verification_gate; then
-  if harness_verification_warn; then vmode=warns; else vmode=blocks; fi
-  gates+=("verification $vmode")
-  if [ "$(hcfg '.components."commit_gate"' 'true')" != "false" ]; then
-    if [ -f .claude/.verification-warn ]; then gates+=("commit warns"); else gates+=("commit blocks"); fi
-  fi
-  component_on review_gate && gates+=("review $vmode")
-fi
-if component_on pipeline_gate; then
-  if [ -f .claude/.pipeline-block ]; then gates+=("pipeline blocks"); else gates+=("pipeline warns"); fi
-fi
-if [ "${#gates[@]}" -gt 0 ]; then gateline="$(printf '%s, ' "${gates[@]}")"; gateline="${gateline%, }"; else gateline="none on"; fi
+gateline="$(harness_gate_modes)"
 
 version="$(jq -r '.version // "unknown"' "$HERE/../.claude-plugin/plugin.json" 2>/dev/null)"
 
