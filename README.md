@@ -88,7 +88,7 @@ the plugin code can't shift under you):
 ```jsonc
 {
   "extraKnownMarketplaces": {
-    "harness": { "source": { "source": "github", "repo": "octanelabsdev/harness", "ref": "v0.2.37" } }
+    "harness": { "source": { "source": "github", "repo": "octanelabsdev/harness", "ref": "v0.2.38" } }
   },
   "enabledPlugins": { "harness@harness": true }
 }
@@ -143,7 +143,7 @@ Open a session and the banner reports it:
 
 ```
 HARNESS CHECK (SessionStart hook — environment-verified, not model memory):
-  version          : 0.2.37
+  version          : 0.2.38
   global CLAUDE.md : present (72 lines)
   harness          : configured (stack: rails; active: session_banner, skill_nudge, context_warning, verification_gate, pipeline_gate)
   gates            : verification blocks, commit blocks, pipeline warns
