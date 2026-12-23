@@ -1686,6 +1686,15 @@ the repo: <code>~</code>, <code>$HOME</code>, <code>$TMPDIR</code>, variables se
 are resolved. Anything else (<code>sed -i</code>, <code>cp</code>, an unset variable, a relative path with no <code>cd</code>, a
 heredoc fed to anything but <code>cat</code> or <code>tee</code>) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.</p>
+<p><strong>The first shell rewrite of a repo file is refused once.</strong> After the skill is loaded, the main
+agent's first Bash command that rewrites a repo file's contents (<code>sed -i</code>, <code>perl -i</code>, a script that
+opens a file for writing, a heredoc redirected into a file) is <strong>denied</strong> once per session, telling it
+to make the change with Edit or Write. Running it again goes through, so a bulk mechanical change
+still works. <code>cp</code>/<code>mv</code>/<code>rm</code>, generators, <code>git</code> commands, output redirects such as a test log, a heredoc
+commit message and writes outside the repo are not refused, and subagents are left alone. Why: in
+clean-room runs the first write set the habit for the whole run. Edit first meant Edit throughout; a
+Python heredoc first meant 28 shell writes the engineer never saw as diffs and the pipeline gate
+never checked.</p>
 <p><strong>A command that reaches a remote environment waits too.</strong> Until the skill is loaded, a Bash command
 such as <code>kamal app exec</code>, <code>kamal deploy</code>, <code>fly ssh</code>, <code>heroku run</code>, <code>cap production deploy</code>,
 <code>terraform apply</code> or <code>kubectl exec</code> is <strong>denied</strong> with "Load harness:guardrails, then read
