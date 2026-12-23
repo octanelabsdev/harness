@@ -1543,7 +1543,8 @@ risk with <code>.claude/.verification-warn</code>. The <code>blind-review</code>
 critical findings, and to list improvement findings in the PR body as found but not fixed.</p>
 <h3 id="review-recorder-review_record-subagentstop-hook">Review recorder (<code>review_record</code>) — SubagentStop hook<a class="headerlink" href="#review-recorder-review_record-subagentstop-hook" title="Permanent link">&para;</a></h3>
 <p>Active when <code>components.review_gate</code> is on. When a subagent finishes and its final message is a review
-(a JSON object with <code>verdict</code> and <code>findings</code>), it stamps the review with the current <code>diff_sha</code> and <code>base</code>
+(a JSON object with <code>verdict</code> and <code>findings</code>), or its final message is a note and the review came back
+through its last <code>SubagentHandback</code> call, it stamps the review with the current <code>diff_sha</code> and <code>base</code>
 and writes <code>.claude/.review/current.json</code>, or <code>spec.json</code> when the review has <code>criteria</code>. It also writes
 the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
 reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
@@ -1644,7 +1645,10 @@ run them again. The deny shows the last 40 lines of the scanner's output. A fals
 the scanner's own ignore file (<code>config/brakeman.ignore</code>, <code>config/bundler-audit.yml</code>, …) with its reason, where
 the engineer reviews it in the diff.</p>
 <p><strong>On</strong> whenever <code>verification_gate</code> is on; set <code>components.commit_gate</code> to <code>false</code> to turn it off.
-<code>.claude/.verification-warn</code> downgrades it to a warning that never runs the suite. Its PreToolUse
+<code>.claude/.verification-warn</code> downgrades it to a warning that never runs the suite. In warn mode every
+failed check is reported together (secrets, scanners, review, test run), so one old scanner finding
+can't hide a missing review. A scanner finding that was there before the change is the engineer's call:
+the agent asks before fixing it. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.</p>
 <h3 id="pipeline-gate-pipeline_gate-pretooluse-and-stop-hook">Pipeline gate (<code>pipeline_gate</code>) — PreToolUse and Stop hook<a class="headerlink" href="#pipeline-gate-pipeline_gate-pretooluse-and-stop-hook" title="Permanent link">&para;</a></h3>
 <p>Before an <code>Edit</code>/<code>Write</code> to the implementation surface (<code>impl_dirs</code>), and again when a turn ends with
