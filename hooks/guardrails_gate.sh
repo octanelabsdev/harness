@@ -135,6 +135,15 @@ strip_heredocs() {
     END { exit bad }'
 }
 
+# Shell commands that rewrite file contents, which Edit and Write would show as a diff. A heredoc
+# body is stripped first, so a commit message fed through one doesn't count.
+shell_edits_content() {
+  printf '%s' "$(blank_quotes "$1")" | grep -qE '(sed|perl|ruby)[[:space:]]+(-[a-zA-Z]*[[:space:]]+)*-[a-zA-Z]*i' && return 0
+  printf '%s' "$1" | grep -qE 'File\.write|write_text\(|open\([^)]*,[[:space:]]*.w' && return 0
+  printf '%s' "$1" | grep -qE '<<-?[[:space:]]*["'"'"']?[A-Za-z_]' && bash_writes "$(strip_heredocs "$1")" && return 0
+  return 1
+}
+
 # Vault notes and $TMPDIR logs pass; any write form it can't resolve keeps the command gated.
 bash_writes_outside_repo_only() {
   local s blank assigned="" base="" a t n_ops n_tee targets found=0
@@ -181,7 +190,7 @@ mark="$marks/$(field .session_id | tr -cd 'A-Za-z0-9_-')-$(field .agent_id | tr 
 
 # Compaction drops the loaded skill from context, so the main context has to load it again.
 if [ "$(field .hook_event_name)" = SessionStart ]; then
-  rm -f "$mark" "$mark.bash" "$mark.loaded" "$mark.debug" "$mark.reminded" "$mark.rerun" 2>/dev/null
+  rm -f "$mark" "$mark.bash" "$mark.loaded" "$mark.debug" "$mark.reminded" "$mark.rerun" "$mark.shell" 2>/dev/null
   exit 0
 fi
 
@@ -226,7 +235,19 @@ fi
 case "$tool" in
   Skill) [[ "$(field .tool_input.skill)" =~ ^(harness:)?guardrails$ ]] && : > "$mark.loaded" 2>/dev/null; exit 0 ;;
 esac
-[ -e "$mark.loaded" ] && exit 0
+# With the skill loaded, the first shell rewrite of a repo file is refused once. In clean-room runs the
+# agent's first write set its habit for the whole run: Edit first meant Edit throughout, a heredoc first
+# meant shell writes throughout, out of reach of the engineer's diff view and the pipeline gate.
+if [ -e "$mark.loaded" ]; then
+  cmd=$(field .tool_input.command)
+  if [ "$tool" = Bash ] && [ -z "$(field .agent_id)" ] && [ ! -e "$mark.shell" ] &&
+     shell_edits_content "$cmd" && ! bash_writes_outside_repo_only "$cmd" && : > "$mark.shell" 2>/dev/null; then
+    note=""
+    jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:
+      "SHELL EDIT (once per session): this command rewrites a repo file from the shell. Make repo changes with Edit and Write instead: the engineer reviews each diff, and the pipeline gate sees only those tools (CODE.md). Redo this change with Edit or Write. If the shell is truly the right tool here, such as a bulk mechanical change, say why and run it again; it will not be refused a second time."}}'
+  fi
+  exit 0
+fi
 
 case "$tool" in
   Edit|Write|MultiEdit|NotebookEdit)
