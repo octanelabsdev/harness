@@ -50,8 +50,11 @@ if component_on pipeline_gate; then
 fi
 if [ "${#gates[@]}" -gt 0 ]; then gateline="$(printf '%s, ' "${gates[@]}")"; gateline="${gateline%, }"; else gateline="none on"; fi
 
+version="$(jq -r '.version // "unknown"' "$HERE/../.claude-plugin/plugin.json" 2>/dev/null)"
+
 read -r -d '' banner <<EOF || true
 HARNESS CHECK (SessionStart hook — environment-verified, not model memory):
+  version          : ${version:-unknown}
   global CLAUDE.md : $g
   harness          : $cfgline
   gates            : $gateline

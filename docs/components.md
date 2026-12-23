@@ -23,7 +23,8 @@ as `gh signoff`, fail after a green CI run. The exclude file is local to the clo
 committed changes; `HARNESS_NO_AUTOBOOTSTRAP=1` doesn't skip this step.
 
 ### SessionStart banner (`session_banner`)
-Prints an environment-verified status line at the start of every session — the active config home's
+Prints an environment-verified status line at the start of every session — the loaded harness
+version (so you can confirm which release a project's pin gave you), the active config home's
 global ruleset (optional: "none" is not an error), the harness config + stack, each gate that is on
 and whether it **blocks** or only **warns**, and your BYO agent count. Its whole point is to report
 *reality* rather than what the model remembers. You see it as a system message at session start, and
