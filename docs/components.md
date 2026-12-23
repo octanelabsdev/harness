@@ -150,7 +150,8 @@ critical findings, and to list improvement findings in the PR body as found but 
 
 ### Review recorder (`review_record`) — SubagentStop hook
 Active when `components.review_gate` is on. When a subagent finishes and its final message is a review
-(a JSON object with `verdict` and `findings`), it stamps the review with the current `diff_sha` and `base`
+(a JSON object with `verdict` and `findings`), or its final message is a note and the review came back
+through its last `SubagentHandback` call, it stamps the review with the current `diff_sha` and `base`
 and writes `.claude/.review/current.json`, or `spec.json` when the review has `criteria`. It also writes
 the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
 reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
@@ -239,7 +240,10 @@ the scanner's own ignore file (`config/brakeman.ignore`, `config/bundler-audit.y
 the engineer reviews it in the diff.
 
 **On** whenever `verification_gate` is on; set `components.commit_gate` to `false` to turn it off.
-`.claude/.verification-warn` downgrades it to a warning that never runs the suite. Its PreToolUse
+`.claude/.verification-warn` downgrades it to a warning that never runs the suite. In warn mode every
+failed check is reported together (secrets, scanners, review, test run), so one old scanner finding
+can't hide a missing review. A scanner finding that was there before the change is the engineer's call:
+the agent asks before fixing it. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.
 
 ### Pipeline gate (`pipeline_gate`) — PreToolUse and Stop hook

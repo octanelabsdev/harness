@@ -747,6 +747,22 @@ setup_review_repo; rec "$R" "All tests pass and the docs are updated." general-p
 [ ! -e "$R/.claude/.review/current.json" ] && ok "a subagent that returns no review leaves nothing behind" || no "non-review message was recorded"
 rm -rf "$R"
 
+# Run 4, 2026-12-22: the reviewer ended on a progress note and gave its verdict only through SubagentHandback.
+handback_rec() { # handback_rec <repo> <handback message>
+  local t; t="$(reviewer_said)"
+  jq -nc --arg m "$2" '{type:"assistant",message:{content:[{type:"tool_use",name:"SubagentHandback",input:{message:$m}}]}}' > "$t"
+  CLAUDE_PROJECT_DIR="$1" bash "$HOOKS/review_record.sh" <<< "$(jq -nc --arg t "$t" \
+    '{hook_event_name:"SubagentStop",agent_type:"general-purpose",agent_id:"a1",agent_transcript_path:$t,last_assistant_message:"Guardrails are loaded."}')"
+}
+setup_review_repo; handback_rec "$R" "{\"verdict\":\"changes-requested\",\"findings\":[$(crit_finding)]}"
+verify "$R"; rc=$?
+[ "$rc" = 1 ] && [ "$(jq -r .verdict "$R/.claude/.review/current.json")" = changes-requested ] \
+  && ok "a review handed back through SubagentHandback after a progress note is recorded, verdict intact" || no "handback review: rc=$rc $VOUT"
+rm -rf "$R"
+setup_review_repo; handback_rec "$R" "Done, nothing to report."
+[ ! -e "$R/.claude/.review/current.json" ] && ok "a handback with no review in it records nothing" || no "non-review handback was recorded"
+rm -rf "$R"
+
 R="$(mkrepo '{"components":{"verification_gate":true},"stack":{"impl_dirs":["lib"],"test_command":"true"}}')"; : > "$R/lib/foo.rb"
 rec "$R" '{"verdict":"pass","findings":[]}'
 [ ! -e "$R/.claude/.review/current.json" ] && ok "with review_gate off the hook records nothing" || no "recorded with review_gate off"
@@ -1599,7 +1615,19 @@ denied "$OUT" && grep -q "govulncheck ./..." <<< "$OUT" && ok "go: a new go.sum 
 touch "$GR/.claude/.verification-warn"
 OUT="$(run_sc "$GR" 'git add -A && git commit -m deps')"
 ! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades a scanner finding to a warning" || no "scan warn mode: $OUT"
-rm -rf "$GR" "$SC_TMP"
+rm -rf "$GR"
+
+WR="$(mkrepo '{"components":{"verification_gate":true,"review_gate":true},"stack":{"name":"rails","impl_dirs":["app"],"test_command":"true"}}')"
+mkdir -p "$WR/bin" "$WR/app"; stub "$WR/bin/brakeman" brakeman; stub "$WR/bin/bundler-audit" bundler-audit
+printf 'gems\n' > "$WR/Gemfile.lock"; git -C "$WR" add -A && git -C "$WR" commit -qm base
+touch "$WR/.claude/.verification-warn"; printf 'gems v2\n' > "$WR/Gemfile.lock"; printf 'class X; end\n' > "$WR/app/x.rb"
+: > "$SC_TMP/fail-bundler-audit"
+OUT="$(run_sc "$WR" 'git add -A && git commit -m x')"
+ctx="$(jq -r '.hookSpecificOutput.additionalContext // ""' <<< "$OUT")"
+! denied "$OUT" && grep -q "bin/bundler-audit" <<< "$ctx" && grep -q "blind review" <<< "$ctx" && grep -q "no green" <<< "$ctx" \
+  && ok "warn mode: an old scanner finding doesn't hide the missing review or test run" || no "warn mode hid a check: $OUT"
+grep -q "tell the engineer and ask" <<< "$ctx" && ok "the scan message says to ask before fixing a finding that was already there" || no "scan wording: $ctx"
+rm -rf "$WR" "$SC_TMP"
 
 # ---- commit_gate + verification_gate: a Stop pass carries to the commit; the review must cover the tree ----
 echo "commit_gate handoff and review:"

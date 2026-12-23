@@ -91,8 +91,16 @@ ship_kind() {
 }
 
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
-advise() { jq -n --arg c "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'; exit 0; }
-refuse() { [ -f "$repo/.claude/.verification-warn" ] && advise "$1 [warn only — remove .claude/.verification-warn to enforce]"; deny "$1"; }
+# In warn mode each failed check is kept and the next checks still run, so one old scanner finding
+# can't hide a missing review or test run. Every advise carries the warnings kept so far.
+warnings=""
+keep_warning() { warnings+="${warnings:+$'\n\n'}$1 [warn only — remove .claude/.verification-warn to enforce]"; }
+advise() {
+  local c="$1"; [ -n "$warnings" ] && c="$warnings${c:+$'\n\n'$c}"
+  jq -n --arg c "$c" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'; exit 0
+}
+finish() { [ -n "$warnings" ] && advise ""; exit 0; }
+refuse() { if [ -f "$repo/.claude/.verification-warn" ]; then keep_warning "$1"; else deny "$1"; fi; }
 
 # A commit that adds a secret is refused, test_command or not, with the other gates off too: once
 # pushed, a secret has to be rotated, not just deleted. gitleaks scans when it is installed; otherwise a
@@ -125,7 +133,7 @@ $hits
 Move it to an environment variable or the app's credential store and keep it out of the commit. If it was ever committed or pushed, rotate it. For a false positive such as a test fixture, add a \`gitleaks:allow\` comment on its line."
   refuse "$msg"
 fi
-[ "${commit_gate:-$(hcfg '.components."verification_gate"' 'false')}" = true ] || exit 0
+[ "${commit_gate:-$(hcfg '.components."verification_gate"' 'false')}" = true ] || finish
 
 # The stack's own security scanners, on the commit that touches what they check: the code scanner when
 # implementation changes, the dependency audit when the dependency list does. A new advisory against an
@@ -159,11 +167,11 @@ if [ "$event" = PreToolUse ] && [ "$(ship_kind "$cmd")" = commit ]; then
     [ "$src" = 0 ] && continue
     msg="COMMIT GATE — the security scan \`$scan\` failed (exit $src):
 $(printf '%s\n' "$scan_out" | tail -n 40)
-Fix what it found in this change. A finding that is a false positive goes in the scanner's own ignore file, with the reason, for the engineer to review."
+Fix what this change added. A finding that was there before this change (check it against HEAD): tell the engineer and ask before fixing it. A false positive goes in the scanner's own ignore file, with the reason, for the engineer to review."
     refuse "$msg"
   done < <(security_scans)
 fi
-[ -n "$test_cmd" ] || exit 0
+[ -n "$test_cmd" ] || finish
 
 case "$event" in
   PostToolUse)
@@ -217,7 +225,7 @@ kind=$(ship_kind "$cmd")
 
 key=""; can_run=1
 if [ "$kind" = commit ]; then
-  dirty_impl || exit 0
+  dirty_impl || finish
 else
   base=""
   for ref in '@{u}' origin/HEAD origin/main origin/master; do
@@ -230,7 +238,7 @@ else
   # recorded for HEAD's own tree counts.
   if dirty_impl; then key=$(harness_head_tree "$repo"); can_run=0; fi
 fi
-[ -n "$key" ] || key=$(worktree_tree) || exit 0
+[ -n "$key" ] || key=$(worktree_tree) || finish
 
 warn=""; [ -f "$repo/.claude/.verification-warn" ] && warn=1
 
@@ -240,11 +248,10 @@ if [ "$(hcfg '.components."review_gate"' 'false')" = true ] &&
   msg="COMMIT GATE — the blind review doesn't cover this tree (components.review_gate):
 $rv_out
 Run the blind-review skill on the current diff, then retry."
-  [ -n "$warn" ] && advise "$msg [warn only — remove .claude/.verification-warn to enforce]"
-  deny "$msg"
+  if [ -n "$warn" ]; then keep_warning "$msg"; else deny "$msg"; fi
 fi
 
-has_pass "$key" && exit 0
+has_pass "$key" && finish
 [ -n "$warn" ] && advise "COMMIT GATE (warn): no green \`$test_cmd\` run is recorded for this tree. [warn only — remove .claude/.verification-warn to enforce]"
 [ "$can_run" = 1 ] || deny "COMMIT GATE: HEAD has no green \`$test_cmd\` run recorded, and the working tree has uncommitted implementation changes, so the gate can't test what you are pushing. Commit or stash them, then retry: the gate runs the suite on a clean tree."
 
