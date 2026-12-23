@@ -818,30 +818,44 @@ stop_all "$R"
 [ "$RC" = 0 ] && [ -z "$MSG" ] && ok "a fresh passing review lets the turn end quietly" || no "re-review pass: rc=$RC msg=$MSG"
 rm -rf "$R"
 
-# ---- large change: the gate suggests a split, once per base, and never blocks ----
+# ---- large change: once per base, the agent is sent back to propose a split and ask the engineer ----
 echo "verification_gate (large change):"
 many_files() { local i; for i in $(seq 1 "$2"); do printf 'x = %s\n' "$i" > "$1/lib/${3:-f}$i.rb"; done; } # many_files <repo> <n> [prefix]
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
 many_files "$R" 11
 stop_all "$R"
-[ "$RC" = 0 ] && [[ "$MSG" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && ok "11 changed files -> the user is told to consider a split, and the turn still ends" || no "split advisory: rc=$RC msg=$MSG"
+[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] \
+  && ok "11 changed files -> the agent is sent back to propose a split and ask the engineer" || no "split ask: rc=$RC out=$OUT"
 stop_all "$R"
-[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "the advisory shows once per base, not at every turn end" || no "split repeat: rc=$RC msg=$MSG"
+[ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "it asks once per base; after the engineer answers, the turn ends" || no "split repeat: rc=$RC out=$OUT"
 git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 12 g
 stop_all "$R"
-[[ "$MSG" == *"LARGE CHANGE"* ]] && ok "after a commit, a new large change is flagged again" || no "split after commit: msg=$MSG"
+[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE"* ]] && ok "after a commit, a new large change is asked about again" || no "split after commit: rc=$RC out=$OUT"
+rm -rf "$R"
+
+R="$(mkrepo "$(printf "$VBASE" "true")")"; touch "$R/.claude/.verification-warn"; git -C "$R" add -A; git -C "$R" commit -qm base
+many_files "$R" 11
+stop_all "$R"
+[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE"* ]] && ok "warn mode still asks: it is a question, not a guard" || no "split ask in warn mode: rc=$RC out=$OUT"
+rm -rf "$R"
+
+R="$(mkrepo "$(printf "$VBASE" "false")")"; git -C "$R" add -A; git -C "$R" commit -qm base
+many_files "$R" 11
+stop_all "$R"
+[ "$RC" = 2 ] && [[ "$OUT" == *"test_command failed"* ]] && [[ "$OUT" != *"LARGE CHANGE"* ]] \
+  && ok "failing tests come first; the split question waits for a green run" || no "split vs red tests: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
 many_files "$R" 10
 stop_all "$R"
-[ "$RC" = 0 ] && [ -z "$MSG" ] && ok "10 small files is under the threshold -> no advisory" || no "under threshold: rc=$RC msg=$MSG"
+[ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "10 small files is under the threshold -> no question" || no "under threshold: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
 seq 1 401 > "$R/lib/big.rb"
 stop_all "$R"
-[[ "$MSG" == *"1 file and 401 lines"* ]] && ok "one file of 401 lines passes the line threshold -> advisory" || no "line threshold: msg=$MSG"
+[[ "$OUT" == *"1 file and 401 lines"* ]] && ok "one file of 401 lines passes the line threshold -> question" || no "line threshold: out=$OUT"
 rm -rf "$R"
 
 # ---- skill_nudge (SessionStart) ----

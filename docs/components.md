@@ -80,9 +80,10 @@ When a turn ends with implementation code changed (per `impl_dirs`), it **runs t
 is safe to block on. It also **advises** (never blocks) when a UI/impl change (per `ui_dirs`) shipped
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
 `stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
-10 files or 400 lines against the last commit, new files included), it
-shows the user a **LARGE CHANGE** note suggesting smaller PRs before the review. The note never blocks
-and shows once per base commit. Inert unless `components.verification_gate` is `true`. A git
+10 files or 400 lines against the last commit, new files included), the turn goes back to the agent
+once (**LARGE CHANGE**): before the review, it proposes a concrete split (which files go in each PR, in
+what order) and asks you to split as proposed or continue as one change. It asks once per base commit,
+after the tests pass, and in warn mode too, because it is a question and not a guard. Answering ends it. Inert unless `components.verification_gate` is `true`. A git
 repo with no `harness.json` runs it **warn-only** from the detected stack preset (see
 [configuration.md](configuration.md#no-config-the-implicit-profile)).
 
