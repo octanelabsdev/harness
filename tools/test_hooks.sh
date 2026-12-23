@@ -1223,6 +1223,30 @@ OUT="$(gg_bash sh2 "cat > app/x.rb <<E
 x
 E")"
 denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "a heredoc written into a repo file is a shell rewrite" || no "heredoc into the repo not refused: $OUT"
+# Runs 3-5, 2026-12-23: the agent chose limits, timeouts and an extra password prompt itself and only
+# reported them afterwards. The first implementation edit now waits until the engineer has been asked.
+DR_R="$(mkrepo '{"components":{},"stack":{"impl_dirs":["app"]}}')"; DR_T="$DR_R/transcript.jsonl"; : > "$DR_T"
+dr() { # dr <session> <tool> <input json> [agent_id]
+  TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$DR_R" bash "$HOOKS/guardrails_gate.sh" <<< \
+    "$(jq -nc --arg s "$1" --arg t "$2" --argjson i "$3" --arg a "${4:-}" --arg p "$DR_T" '{session_id:$s,agent_id:$a,tool_name:$t,tool_input:$i,transcript_path:$p}')"
+}
+dr d1 Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dr d1 Edit '{"file_path":"docs/notes.md"}')"
+[ -z "$OUT" ] && ok "an edit outside the implementation dirs doesn't wait for decisions" || no "docs edit held for decisions: $OUT"
+OUT="$(dr d1 Write "$(jq -nc --arg p "$DR_R/app/models/user.rb" '{file_path:$p}')")"
+denied "$OUT" && grep -q "DECISIONS FIRST" <<< "$OUT" && grep -q "AskUserQuestion" <<< "$OUT" \
+  && ok "the first implementation edit waits until the engineer is asked about open choices" || no "first impl edit not held: $OUT"
+OUT="$(dr d1 Write "$(jq -nc --arg p "$DR_R/app/models/user.rb" '{file_path:$p}')")"
+[ -z "$OUT" ] && ok "after that one stop, implementation edits go through" || no "impl edit held twice: $OUT"
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"AskUserQuestion","input":{}}]}}\n' > "$DR_T"
+dr d2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dr d2 Edit '{"file_path":"app/models/user.rb"}')"
+[ -z "$OUT" ] && ok "an agent that already asked the engineer isn't stopped" || no "held after asking: $OUT"
+: > "$DR_T"; dr d3 Skill '{"skill":"harness:guardrails"}' sub9 > /dev/null
+OUT="$(dr d3 Edit '{"file_path":"app/models/user.rb"}' sub9)"
+[ -z "$OUT" ] && ok "a subagent's implementation edit isn't held for decisions" || no "subagent held: $OUT"
+rm -rf "$DR_R"
+
 run_gg sh3 Skill '{"skill":"harness:guardrails"}' rev1 > /dev/null
 OUT="$(run_gg sh3 Bash '{"command":"sed -i s/a/b/ app/x.rb"}' rev1)"
 [ -z "$OUT" ] && ok "a subagent's shell rewrite isn't refused" || no "subagent shell rewrite refused: $OUT"

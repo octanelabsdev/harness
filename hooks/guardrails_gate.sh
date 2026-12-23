@@ -239,6 +239,22 @@ esac
 # agent's first write set its habit for the whole run: Edit first meant Edit throughout, a heredoc first
 # meant shell writes throughout, out of reach of the engineer's diff view and the pipeline gate.
 if [ -e "$mark.loaded" ]; then
+  # The engineer decides what gets built. The main agent's first edit to implementation code waits until
+  # it has asked about the choices the request leaves open, once per session. In clean-room runs 3-5 the
+  # agent picked limits, timeouts and an extra password prompt itself and only reported them afterwards.
+  case "$tool" in Edit|Write|MultiEdit|NotebookEdit)
+    path=$(field .tool_input.file_path); path=${path:-$(field .tool_input.notebook_path)}
+    case "$path" in "$repo"/*) rel=${path#"$repo"/} ;; /*) rel="" ;; *) rel=$path ;; esac
+    transcript=$(field .transcript_path)
+    if [ -z "$(field .agent_id)" ] && [ ! -e "$mark.decide" ] && [ -n "$rel" ] && path_under "$rel" impl_dirs &&
+       ! { [ -f "$transcript" ] && grep -qE '"name"[[:space:]]*:[[:space:]]*"AskUserQuestion"' "$transcript"; } &&
+       : > "$mark.decide" 2>/dev/null; then
+      note=""
+      jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:
+        "DECISIONS FIRST (once per session): before the first change to implementation code, check the request with the engineer. List each choice the request leaves open: values, limits, timeouts, wording, behavior, and anything you would add that was not asked for, including what a harness checklist recommends. Give your recommendation for each and ask with AskUserQuestion. Build only what the engineer confirms. If the request settles every choice, tell the engineer that in one line, then retry this edit."}}'
+      exit 0
+    fi ;;
+  esac
   cmd=$(field .tool_input.command)
   if [ "$tool" = Bash ] && [ -z "$(field .agent_id)" ] && [ ! -e "$mark.shell" ] &&
      shell_edits_content "$cmd" && ! bash_writes_outside_repo_only "$cmd" && : > "$mark.shell" 2>/dev/null; then
