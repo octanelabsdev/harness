@@ -32,7 +32,7 @@ inert.
     "context_warning":   true,   // UserPromptSubmit warning at 100K/150K/250K tokens (default on)
     "verification_gate": true,   // Stop gate — runs test_command; blocks on failure
     "commit_gate":       true,   // PreToolUse — commit/push/PR needs a green test_command run on that tree (default: follows verification_gate)
-    "pipeline_gate":     true,   // PreToolUse gate — DoR story required for feature edits
+    "pipeline_gate":     true,   // DoR story required for feature edits (before Edit/Write, and at Stop)
     "guardrails_gate":   true,   // PreToolUse — first edit waits for the guardrails skill, denied up to 3 times (default on)
     "review_gate":       true,   // Stop gate — require a verified blind-review artifact (on for new installs)
     "assess_gate":       false   // with pipeline_gate: the card also needs an /assess decision (opt-in, default off)

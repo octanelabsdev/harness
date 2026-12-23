@@ -16,7 +16,7 @@ stronger in combination.
      harness config + stack, and your BYO agent count).
    - **Stop verification gate** — when a turn ends with implementation code changed, warns if a
      UI/impl change lacks an operator-journey test or if no review was recorded.
-   - **PreToolUse pipeline gate** — before an edit to the implementation surface, requires a
+   - **Pipeline gate** — before an edit to the implementation surface, and at the end of a turn that changed it, requires a
      Definition-of-Ready story (or an explicit small-fix escape hatch).
    - **Commit gate** — a commit, push or PR that touches the implementation surface needs a green
      `test_command` run on the exact tree being shipped.

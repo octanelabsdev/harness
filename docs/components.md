@@ -240,14 +240,20 @@ the engineer reviews it in the diff.
 `.claude/.verification-warn` downgrades it to a warning that never runs the suite. Its PreToolUse
 timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.
 
-### Pipeline gate (`pipeline_gate`) — PreToolUse hook
-Before an `Edit`/`Write` to the implementation surface (`impl_dirs`), it requires either:
+### Pipeline gate (`pipeline_gate`) — PreToolUse and Stop hook
+Before an `Edit`/`Write` to the implementation surface (`impl_dirs`), and again when a turn ends with
+implementation files changed in the working tree, it requires either:
 - a story at `.claude/current-story.yaml` that PASSES the DoR lint (`dor_lint` exit 0 — the gate runs it; the verdict is computed, not a self-written stamp), or
 - `.claude/.small-fix` (an explicit, surfaced escape hatch for genuinely independent small work).
 
 Tests, config, docs, and `.claude/` are never gated. **Warn** by default (advises without deciding —
 it never auto-approves the edit); `touch .claude/.pipeline-block` to **block**. Inert unless
 `components.pipeline_gate` is `true`.
+
+The Stop check exists because files written from Bash (a heredoc, `sed -i`, a script) never reach the
+`Edit`/`Write` check, and in auto mode Claude Code tells the model to write files that way. At the end
+of the turn, a warning reaches you as a message; in block mode the turn doesn't end until there is a
+passing story or `.claude/.small-fix`.
 
 ### Guardrails gate (`guardrails_gate`) — PreToolUse hook
 The first edit in a session (or in a subagent) waits until the `guardrails` skill is loaded. If the
