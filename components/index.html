@@ -1430,7 +1430,8 @@ committed <code>settings.json</code>. No component toggle (it runs before config
 as <code>gh signoff</code>, fail after a green CI run. The exclude file is local to the clone, so nothing
 committed changes; <code>HARNESS_NO_AUTOBOOTSTRAP=1</code> doesn't skip this step.</p>
 <h3 id="sessionstart-banner-session_banner">SessionStart banner (<code>session_banner</code>)<a class="headerlink" href="#sessionstart-banner-session_banner" title="Permanent link">&para;</a></h3>
-<p>Prints an environment-verified status line at the start of every session — the active config home's
+<p>Prints an environment-verified status line at the start of every session — the loaded harness
+version (so you can confirm which release a project's pin gave you), the active config home's
 global ruleset (optional: "none" is not an error), the harness config + stack, each gate that is on
 and whether it <strong>blocks</strong> or only <strong>warns</strong>, and your BYO agent count. Its whole point is to report
 <em>reality</em> rather than what the model remembers. You see it as a system message at session start, and
@@ -1482,9 +1483,10 @@ else, including leading zeros, is dropped, and if none are left the defaults app
 is safe to block on. It also <strong>advises</strong> (never blocks) when a UI/impl change (per <code>ui_dirs</code>) shipped
 without a change under <code>operator_test_dir</code> — i.e. no operator-journey test. It short-circuits on
 <code>stop_hook_active</code> so it can never loop. When the work in flight passes the split threshold (more than
-10 files or 400 lines against the last commit, new files included), it
-shows the user a <strong>LARGE CHANGE</strong> note suggesting smaller PRs before the review. The note never blocks
-and shows once per base commit. Inert unless <code>components.verification_gate</code> is <code>true</code>. A git
+10 files or 400 lines against the last commit, new files included), the turn goes back to the agent
+once (<strong>LARGE CHANGE</strong>): before the review, it proposes a concrete split (which files go in each PR, in
+what order) and asks you to split as proposed or continue as one change. It asks once per base commit,
+after the tests pass, and in warn mode too, because it is a question and not a guard. Answering ends it. Inert unless <code>components.verification_gate</code> is <code>true</code>. A git
 repo with no <code>harness.json</code> runs it <strong>warn-only</strong> from the detected stack preset (see
 <a href="../configuration/#no-config-the-implicit-profile">configuration.md</a>).</p>
 <p>A <code>test_command</code> failure <strong>blocks by default</strong>. Rolling out gradually? <code>touch .claude/.verification-warn</code>
@@ -1760,7 +1762,7 @@ item's ID with one line of evidence.</p>
 <td>SCOPE</td>
 </tr>
 <tr>
-<td>writing code that takes input, checks who may do what, builds a query/command/path/URL/HTML, or handles secrets</td>
+<td>writing code that takes input, checks who may do what, builds a query/command/path/URL/HTML, handles secrets, or touches sign-in, sessions or account security</td>
 <td>SECURITY</td>
 </tr>
 <tr>
