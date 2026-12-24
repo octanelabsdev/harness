@@ -110,6 +110,13 @@ harness_diff_size() { # harness_diff_size <repo> -> "<files> <lines>"
   printf '%s %s\n' "$files" "$lines"
 }
 
+# Past this size a change is hard to review well.
+HARNESS_REVIEW_MAX_FILES=10
+HARNESS_REVIEW_MAX_LINES=400
+harness_over_review_limit() { # harness_over_review_limit <files> <lines>
+  [ "$1" -gt "$HARNESS_REVIEW_MAX_FILES" ] || [ "$2" -gt "$HARNESS_REVIEW_MAX_LINES" ]
+}
+
 # Green test runs, recorded per working-tree hash so a gate can tell a tested tree from an untested
 # one. The record lives in the git common dir, shared by every worktree and never committed.
 harness_pass_file() { # harness_pass_file <repo>
@@ -202,4 +209,33 @@ harness_test_masked() { # harness_test_masked <command> <runner>
   rest="$(harness_test_core "$1")"; rest="${rest#"$2"}"
   rest="$(printf '%s' "$rest" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
   [[ "$rest" == *'|'* || "$rest" == *';'* ]]
+}
+
+harness_unquote() { local s="$1"; case "$s" in \"*\"|\'*\') s="${s:1:${#s}-2}" ;; esac; printf '%s' "$s"; }
+harness_expand_home() {
+  local s; s=$(harness_unquote "$1")
+  case "$s" in "~"|"~/"*) s="$HOME${s:1}" ;; esac
+  s="${s//\$\{HOME\}/$HOME}"; printf '%s' "${s//\$HOME/$HOME}"
+}
+
+# The repo the command acts on: a leading `cd <dir>`, else `git -C <dir>`, else the shell's cwd.
+harness_command_dir() { # harness_command_dir <command> <cwd>
+  local cwd="$2" d="" cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
+  local gc_re='git[[:space:]]+-C[[:space:]]+("[^"]*"|[^[:space:];&|]+)'
+  if [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(harness_expand_home "${BASH_REMATCH[1]}"); fi
+  case "$d" in "") printf '%s' "$cwd" ;; /*) printf '%s' "$d" ;; *) printf '%s' "$cwd/$d" ;; esac
+}
+
+# commit, push (git push or gh pr create), or nothing. Heredoc bodies and quoted strings are dropped
+# first, so a commit message or a note that mentions `git push` doesn't count.
+harness_ship_kind() { # harness_ship_kind <command>
+  local s git_re='(^|[;&|(]|[[:space:]])git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+'
+  s=$(printf '%s\n' "$1" | awk -v q="'" '
+    d != "" { line = $0; sub(/^\t+/, "", line); if (line == d) d = ""; next }
+    { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); gsub("^<<-?[ \t]*[\"" q "]?", "", d) } }' |
+    sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
+  [[ "$s" == *--dry-run* ]] && return 0
+  if printf '%s' "$s" | grep -qE "${git_re}commit([[:space:]]|$)"; then echo commit
+  elif printf '%s' "$s" | grep -qE "${git_re}push([[:space:]]|$)|(^|[;&|(]|[[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"; then echo push
+  fi
 }

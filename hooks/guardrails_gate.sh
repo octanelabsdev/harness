@@ -11,6 +11,10 @@
 # Commands that reach a remote environment (kamal deploy, kubectl exec...) wait for the skill too, and a
 # red test run fires DEBUG (see below).
 #
+# Three stops wait for the engineer, not for a skill: PLAN FIRST before any implementation, SIZE STOP
+# when uncommitted work grows past the review limit (see engineer_stops), and COMMIT STOP when code
+# changed after the engineer last spoke (see commit_stop). Only an answer clears them.
+#
 # Defaults ON; set components.guardrails_gate to false in .claude/harness.json to turn it off.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; . "$HERE/_harness_lib.sh"
@@ -54,21 +58,44 @@ PROD_DEFAULTS=(
   '(terraform|tofu) OPTS (apply|destroy|import|taint|untaint|state (rm|mv|push))'
   'kubectl OPTS (exec|apply|delete|rollout|patch|edit|scale|replace|drain)'
 )
-# prod_command <command> -> echoes the first matching command segment
-prod_command() {
+# matching_segment <command, quotes already blanked> <pattern>... -> echoes the first matching command segment
+matching_segment() {
   local opts='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
   local lead='^[[:space:]]*(sudo[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((bundle|bundler)[[:space:]]+exec[[:space:]]+|npx[[:space:]]+|bunx[[:space:]]+)?([^[:space:]]*/)?'
-  local p pats=() seg
-  [ "$(hcfg '.guardrails_gate.prod_defaults' 'true')" = false ] || pats=("${PROD_DEFAULTS[@]}")
-  while IFS= read -r p; do [ -n "$p" ] && pats+=("$p"); done < <(harness_cfg_json | jq -r '.guardrails_gate.prod_commands[]? // empty' 2>/dev/null)
-  [ "${#pats[@]}" -gt 0 ] || return 1
+  local cmd="$1" p seg; shift
   while IFS= read -r seg; do
-    for p in "${pats[@]}"; do
+    for p in "$@"; do
       p="${p// OPTS /@}"; p="${p// /[[:space:]]+}"; p="${p//@/$opts[[:space:]]+}"
       printf '%s' "$seg" | grep -qE "$lead($p)([[:space:]]|\$)" && { printf '%s' "$seg" | sed -E 's/^[[:space:]]+//'; return 0; }
     done
-  done < <(blank_quotes "$1" | tr ';&|()`' '\n\n\n\n\n\n'; echo)
+  done < <(printf '%s' "$cmd" | tr ';&|()`' '\n\n\n\n\n\n'; echo)
   return 1
+}
+
+prod_command() {
+  local p pats=()
+  [ "$(hcfg '.guardrails_gate.prod_defaults' 'true')" = false ] || pats=("${PROD_DEFAULTS[@]}")
+  while IFS= read -r p; do [ -n "$p" ] && pats+=("$p"); done < <(harness_cfg_json | jq -r '.guardrails_gate.prod_commands[]? // empty' 2>/dev/null)
+  [ "${#pats[@]}" -gt 0 ] && matching_segment "$(blank_quotes "$1")" "${pats[@]}"
+}
+
+# Commands that settle part of the design from the shell: a new dependency, a generated model or migration.
+# Installing what the project already lists (`npm install`, `bundle install`) decides nothing.
+DESIGN_COMMANDS=(
+  '(bundle|cargo|uv|poetry) add'
+  'composer require'
+  '(npm|pnpm|yarn|bun) OPTS (install|i|add) OPTS [^-[:space:]][^[:space:]]*'
+  'go get OPTS [^-[:space:]][^[:space:]]*'
+  'rails (g|generate) [^-[:space:]][^[:space:]]*'
+  '(manage\.py|django-admin|python3? [^[:space:]]*manage\.py) startapp'
+  '(php )?artisan make:[a-z-]+'
+)
+design_command() {
+  local cmd seg
+  # A quoted argument still counts as one (`npm install "zod@^3"`), so quotes become a placeholder.
+  cmd=$(strip_heredocs "$1" | sed -E "s/'[^']*'/Q/g; s/\"[^\"]*\"/Q/g")
+  seg=$(matching_segment "$cmd" "${DESIGN_COMMANDS[@]}") || return 1
+  ! printf '%s' "$seg" | grep -qE '[[:space:]](-g|--global)([[:space:]]|$)'
 }
 
 # Every worktree of the repo counts as the repo: a sibling worktree holds the same code.
@@ -186,13 +213,60 @@ bash_writes_outside_repo_only() {
 # Per session and agent: `<id>` and `<id>.bash` count edit and Bash denies, `<id>.loaded` the skill load.
 marks="${TMPDIR:-/tmp}/harness-guardrails-gate"
 mkdir -p "$marks" 2>/dev/null || exit 0
-mark="$marks/$(field .session_id | tr -cd 'A-Za-z0-9_-')-$(field .agent_id | tr -cd 'A-Za-z0-9_-')"
+smark="$marks/$(field .session_id | tr -cd 'A-Za-z0-9_-')-"
+mark="$smark$(field .agent_id | tr -cd 'A-Za-z0-9_-')"
 
 # Compaction drops the loaded skill from context, so the main context has to load it again.
 if [ "$(field .hook_event_name)" = SessionStart ]; then
   rm -f "$mark" "$mark.bash" "$mark.loaded" "$mark.debug" "$mark.reminded" "$mark.rerun" "$mark.shell" 2>/dev/null
   exit 0
 fi
+
+# Uncommitted implementation files of one worktree, one per line: worktree, content hash, path.
+impl_state() { # impl_state <worktree>
+  local d f specs=()
+  while IFS= read -r d; do [ -n "$d" ] && specs+=(":(top,literal)$d"); done < <(stack_dirs impl_dirs)
+  [ "${#specs[@]}" -gt 0 ] || return 0
+  git --no-optional-locks -C "$1" status --porcelain -z -uall --no-renames -- "${specs[@]}" 2>/dev/null |
+    while IFS= read -r -d '' f; do
+      f="${f:3}"
+      printf '%s\t%s\t%s\n' "$1" "$(git -C "$1" hash-object -- "$f" 2>/dev/null || echo gone)" "$f"
+    done
+}
+
+# What the code looked like when the engineer last spoke, in every worktree.
+record_seen() {
+  local r t tmp="$smark.seen.$$"
+  while IFS= read -r t; do impl_state "$t"; done > "$tmp" 2>/dev/null < <(
+    repo_roots | while IFS= read -r r; do git -C "$r" rev-parse --show-toplevel 2>/dev/null; done | sort -u)
+  mv -f "$tmp" "$smark.seen" 2>/dev/null
+}
+
+# The engineer answered. `.decide` lasts the session. A size answer lasts until the next commit, in the
+# marker the verification gate also reads, so the same change isn't asked about twice.
+engineer_answered() {
+  local sha tree
+  record_seen
+  : > "$smark.decide" 2>/dev/null
+  if [ -f "$smark.size-wait" ]; then
+    while IFS=$'\t' read -r sha tree; do
+      mkdir -p "$tree/.claude/.review" 2>/dev/null && printf '%s\n' "$sha" > "$tree/.claude/.review/split-advised"
+    done < "$smark.size-wait"
+  fi
+  rm -f "$smark.decide-wait" "$smark.size-wait" 2>/dev/null
+}
+case "$(field .hook_event_name)" in
+  PostToolUse)
+    case "$tool" in AskUserQuestion|ExitPlanMode) engineer_answered ;; esac
+    exit 0 ;;
+  UserPromptSubmit)
+    # Reports from other agents and background tasks arrive as prompts too, and nobody typed those.
+    field .prompt | grep -qE '<(task-notification|agent-message|teammate-message)[ >]' && exit 0
+    # A reply in chat clears the plan and size stops only while one is waiting; the request itself came
+    # before them. For the commit stop every message counts, because only later changes are held.
+    if [ -e "$smark.decide-wait" ] || [ -e "$smark.size-wait" ]; then engineer_answered; else record_seen; fi
+    exit 0 ;;
+esac
 
 # A red test run fires DEBUG. run_tests.sh records every run's exit code (commit_gate routes test runs
 # through it), so a run the agent backgrounded or redirected is seen too. Until DEBUG.md is read, the
@@ -235,11 +309,126 @@ fi
 case "$tool" in
   Skill) [[ "$(field .tool_input.skill)" =~ ^(harness:)?guardrails$ ]] && : > "$mark.loaded" 2>/dev/null; exit 0 ;;
 esac
+
+deny() {
+  note=""
+  jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'
+  exit 0
+}
+
+# locate <path> -> sets tree (the git worktree that holds it) and rel (the path inside it)
+locate() {
+  local p="$1" dir rest=""
+  case "$p" in /*) ;; *) p="$repo/$p" ;; esac
+  dir=$(dirname "$p"); rest=$(basename "$p")
+  while [ ! -d "$dir" ] && [ "$dir" != / ]; do rest="$(basename "$dir")/$rest"; dir=$(dirname "$dir"); done
+  dir=$(cd "$dir" 2>/dev/null && pwd -P) || return 1
+  tree=$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null) || tree=$(cd "$repo" && pwd -P)
+  rel="$dir/$rest"; rel="${rel#"$tree"/}"
+}
+
+# Conflict resolution touches files someone else already reviewed, so the size and commit stops skip it.
+merging() { # merging <worktree>
+  local f gd
+  gd=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$gd/$f" ] && return 0; done
+  return 1
+}
+
+# Uncommitted work past the review limit, counting the file about to be added.
+past_review_limit() { # past_review_limit <rel or ""> ; uses tree, sets size_sha size_files size_lines
+  local f
+  size_sha=$(git -C "$tree" rev-parse --verify -q HEAD || echo none)
+  [ "$(cat "$tree/.claude/.review/split-advised" 2>/dev/null)" = "$size_sha" ] && return 1
+  merging "$tree" && return 1
+  read -r size_files size_lines < <(harness_diff_size "$tree")
+  if [ -z "$1" ]; then
+    design_command "$cmd" && size_files=$((size_files + 1))
+  elif [ -z "$(git -C "$tree" status --porcelain -uall -- "$1" 2>/dev/null)" ]; then
+    size_files=$((size_files + 1))
+  fi
+  harness_over_review_limit "$size_files" "$size_lines" || return 1
+  [ -n "$1" ] && path_under "$1" impl_dirs && return 0
+  while IFS= read -r f; do
+    f="${f:3}"; path_under "${f##* -> }" impl_dirs && return 0
+  done < <(git -C "$tree" status --porcelain -uall 2>/dev/null)
+  return 1
+}
+
+# The engineer decides what gets built and in what pieces. In clean-room run 6 the agent picked the gems,
+# tables and limits, then wrote 30 files in 90 seconds, and its first question came after all of it.
+# A subagent is held too, or delegating the build would skip the question; it can't ask, so it hands back.
+engineer_stops() {
+  local tree="" rel="" path decides=false writes=false headless=false agent_note=""
+  case "$tool" in
+    Edit|Write|MultiEdit|NotebookEdit)
+      path=$(field .tool_input.file_path); path=${path:-$(field .tool_input.notebook_path)}
+      case "$path" in "") return 0 ;; /*) outside_repo "$path" && return 0 ;; esac
+      locate "$path" || return 0
+      case "$rel" in .claude/*) return 0 ;; esac
+      writes=true; path_under "$rel" impl_dirs && decides=true ;;
+    Bash)
+      design_command "$cmd" && decides=true && writes=true
+      shell_edits_content "$cmd" && ! bash_writes_outside_repo_only "$cmd" && writes=true
+      [ "$writes" = true ] || return 0
+      path=$(field .cwd); path=${path:-$repo}; outside_repo "$path/x" && path=$repo
+      locate "$path/x" || return 0; rel="" ;;
+    *) return 0 ;;
+  esac
+  # `claude -p` and SDK runs have nobody to answer, so there each stop refuses once.
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in sdk-*) headless=true ;; esac
+  [ -n "$(field .agent_id)" ] && agent_note=" You are a subagent and can't ask: stop here and hand this back to the main agent, with what you have done so far."
+  [ "$headless" = true ] && agent_note=" Nobody can answer in this run: write each choice and your reason in the report, build the smallest version, then retry."
+
+  if [ "$decides" = true ] && [ ! -e "$smark.decide" ]; then
+    : > "$smark.decide-wait" 2>/dev/null || return 0
+    [ "$headless" = true ] && engineer_answered
+    deny "PLAN FIRST: no implementation edit, new dependency or generated file until the engineer has answered. Retrying is refused again. Show the engineer a short plan and ask with AskUserQuestion:
+1. Choices the request leaves open: values, limits, timeouts, wording, behavior, dependencies, how data is stored. Give your recommendation for each.
+2. Anything you would add that was not asked for, including what a harness checklist recommends.
+3. The parts, in order, with the files in each. Keep a part within $HARNESS_REVIEW_MAX_FILES files and $HARNESS_REVIEW_MAX_LINES lines, tests included, and able to stand on its own. A small change is one part.
+Build only what the engineer confirms, one part at a time: build it, test it, have it reviewed, show it, and commit once the engineer approves. Then start the next part.$agent_note"
+  fi
+  if [ "$writes" = true ] && past_review_limit "$rel"; then
+    grep -qxF "$size_sha"$'\t'"$tree" "$smark.size-wait" 2>/dev/null ||
+      printf '%s\t%s\n' "$size_sha" "$tree" >> "$smark.size-wait" 2>/dev/null || return 0
+    [ "$headless" = true ] && engineer_answered
+    deny "SIZE STOP: this write brings the uncommitted work to $size_files files and $size_lines lines (limit: $HARNESS_REVIEW_MAX_FILES files or $HARNESS_REVIEW_MAX_LINES lines). Writes are refused until the engineer has answered. Stop building. Tell the engineer what works now, what is left, and which files would make up a part they can review and commit now, then ask with AskUserQuestion: finish and commit that part first, or continue as one change? Recommend the smaller part unless it can't stand on its own. The count starts again at each commit.$agent_note"
+  fi
+}
+
+# A yes covers the code as it was when the engineer gave it. In clean-room run 7 the engineer approved two
+# fixes and their commit in one answer, so the fixes were committed before anyone had seen them.
+commit_stop() {
+  local tree changed list how
+  [ "$tool" = Bash ] && [ "$(harness_ship_kind "$cmd")" = commit ] || return 0
+  tree=$(git -C "$(harness_command_dir "$cmd" "${cwd:-$repo}")" rev-parse --show-toplevel 2>/dev/null) || return 0
+  outside_repo "$tree/x" && return 0
+  merging "$tree" && return 0
+  if blank_quotes "$(strip_heredocs "$cmd")" | grep -qE '(sed|perl|ruby)[[:space:]]+(-[a-zA-Z]*[[:space:]]+)*-[a-zA-Z]*i|rubocop[[:space:]].*-[aA]([[:space:]]|$)|git[[:space:]]+apply[[:space:]]'; then
+    deny "COMMIT STOP: this command changes files and commits them in one step, so nobody can see the change first. Make the change on its own, show it to the engineer, then commit."
+  fi
+  changed=$(impl_state "$tree" | awk -v seen="$smark.seen" 'BEGIN { while ((getline l < seen) > 0) s[l] = 1 } !($0 in s)' | cut -f3-)
+  [ -n "$changed" ] || return 0
+  list=$(printf '%s\n' "$changed" | head -n 10 | sed 's/^/  /')
+  [ "$(printf '%s\n' "$changed" | wc -l)" -gt 10 ] && list="$list"$'\n'"  and more"
+  how="Show the engineer what changed since then, with the test and review results, and ask with AskUserQuestion whether to commit it. Ask about this commit only: the next part is a separate question."
+  [ -n "$(field .agent_id)" ] && how="You are a subagent and can't ask: stop here and hand this back to the main agent."
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in
+    sdk-*) record_seen; how="Nobody can answer in this run: list these changes in the report, then retry." ;;
+  esac
+  deny "COMMIT STOP: this code changed after the engineer last answered, so they haven't agreed to commit it:
+$list
+An approval given before the change doesn't cover it, and retrying is refused again. $how"
+}
+cmd=$(field .tool_input.command)
+commit_stop
+
 # With the skill loaded, the first shell rewrite of a repo file is refused once. In clean-room runs the
 # agent's first write set its habit for the whole run: Edit first meant Edit throughout, a heredoc first
 # meant shell writes throughout, out of reach of the engineer's diff view and the pipeline gate.
 if [ -e "$mark.loaded" ]; then
-  cmd=$(field .tool_input.command)
+  engineer_stops
   if [ "$tool" = Bash ] && [ -z "$(field .agent_id)" ] && [ ! -e "$mark.shell" ] &&
      shell_edits_content "$cmd" && ! bash_writes_outside_repo_only "$cmd" && : > "$mark.shell" 2>/dev/null; then
     note=""
@@ -256,10 +445,11 @@ case "$tool" in
     case "$path" in /*) outside_repo "$path" && exit 0 ;; esac
     budget="$mark" ;;
   Bash)
-    cmd=$(field .tool_input.command)
     if prod=$(prod_command "$cmd"); then budget="$mark.prod"; else
-    bash_writes "$cmd" || exit 0
-    bash_writes_outside_repo_only "$cmd" && exit 0
+    if ! design_command "$cmd"; then
+      bash_writes "$cmd" || exit 0
+      bash_writes_outside_repo_only "$cmd" && exit 0
+    fi
     # Its own budget, so false denies on writes it can't resolve never use up the file-edit denies.
     budget="$mark.bash"; fi ;;
   *) exit 0 ;;
@@ -281,11 +471,11 @@ transcript=$(field .transcript_path)
 # subagent's context, so read the subagent's own transcript instead.
 agent=$(field .agent_id | tr -cd 'A-Za-z0-9_-')
 [ -n "$agent" ] && [ -n "$transcript" ] && transcript="${transcript%.jsonl}/subagents/agent-$agent.jsonl"
-[ -n "$transcript" ] && [ -f "$transcript" ] && loaded_since_compaction "$transcript" && exit 0
+[ -n "$transcript" ] && [ -f "$transcript" ] && loaded_since_compaction "$transcript" && { engineer_stops; exit 0; }
 
 # The fourth attempt goes through, so an agent that can't load the skill isn't stuck.
 denies=0; [ -f "$budget" ] && denies=$(wc -c < "$budget" | tr -d ' ')
-[ "$denies" -ge 3 ] && exit 0
+[ "$denies" -ge 3 ] && { engineer_stops; exit 0; }
 printf x >> "$budget" 2>/dev/null || exit 0
 n=$((denies + 1))
 hint=""
