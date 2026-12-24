@@ -292,9 +292,12 @@ so a write the gate can't resolve never uses up the denies that guard file edits
 **Decisions first: the engineer decides what gets built.** After the skill is loaded, the main
 agent's first Edit or Write to implementation code (`impl_dirs`) is **denied** once per session until
 it has asked the engineer about the choices the request leaves open: values, limits, timeouts,
-wording, behavior, and anything it would add that was not asked for, including what a harness
-checklist recommends. Each comes with a recommendation, asked with AskUserQuestion. An agent that
-already asked isn't stopped. If the request settles every choice, the agent says so in one line and
+wording, behavior, dependencies, how data is stored, and anything it would add that was not asked
+for, including what a harness checklist recommends. Each comes with a recommendation, asked with
+AskUserQuestion. The first shell command that adds a dependency or generates code (`bundle add`,
+`npm install <package>`, `rails generate`, `manage.py startapp`) counts as that first change too;
+installing what the project already lists doesn't. An agent that already asked isn't stopped. If the
+request, or what the engineer already said, settles every choice, the agent says so in one line and
 the retry goes through. Subagents and edits outside `impl_dirs` are left alone. Why: in clean-room
 runs 3 to 5 the agent picked limits, timeouts and an extra password prompt itself and reported them
 only after building them. The security checklist follows the same rule: a fix that adds something

@@ -1211,6 +1211,7 @@ denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "with guardrails loaded, 
 OUT="$(gg_bash sh1 "$run4_write")"
 [ -z "$OUT" ] && ok "the same shell rewrite goes through the second time" || no "second shell rewrite refused: $OUT"
 run_gg sh2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+run_gg sh2 AskUserQuestion '{"questions":[]}' > /dev/null
 for cmd in "git commit -F - <<'EOF'
 Move x -> y
 EOF" "cp app/a.rb app/b.rb" "bin/rails test > tmp/test.log 2>&1" "cat > /tmp/notes.md <<E
@@ -1238,13 +1239,81 @@ denied "$OUT" && grep -q "DECISIONS FIRST" <<< "$OUT" && grep -q "AskUserQuestio
   && ok "the first implementation edit waits until the engineer is asked about open choices" || no "first impl edit not held: $OUT"
 OUT="$(dr d1 Write "$(jq -nc --arg p "$DR_R/app/models/user.rb" '{file_path:$p}')")"
 [ -z "$OUT" ] && ok "after that one stop, implementation edits go through" || no "impl edit held twice: $OUT"
-printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"AskUserQuestion","input":{}}]}}\n' > "$DR_T"
+OUT="$(dr d2 AskUserQuestion '{"questions":[]}')"
+[ -z "$OUT" ] && ok "a question to the engineer goes through" || no "question held: $OUT"
 dr d2 Skill '{"skill":"harness:guardrails"}' > /dev/null
 OUT="$(dr d2 Edit '{"file_path":"app/models/user.rb"}')"
 [ -z "$OUT" ] && ok "an agent that already asked the engineer isn't stopped" || no "held after asking: $OUT"
-: > "$DR_T"; dr d3 Skill '{"skill":"harness:guardrails"}' sub9 > /dev/null
+dr d3 Skill '{"skill":"harness:guardrails"}' sub9 > /dev/null
 OUT="$(dr d3 Edit '{"file_path":"app/models/user.rb"}' sub9)"
 [ -z "$OUT" ] && ok "a subagent's implementation edit isn't held for decisions" || no "subagent held: $OUT"
+OUT="$(dr d3 Bash '{"command":"bundle add rotp"}' sub9)"
+[ -z "$OUT" ] && ok "a subagent's new dependency isn't held for decisions" || no "subagent dependency held: $OUT"
+jq -e '[.hooks.PreToolUse[] | select(any(.hooks[]; .command | test("guardrails_gate"))) | .matcher | split("|")[]] | index("AskUserQuestion")' "$HOOKS/hooks.json" > /dev/null \
+  && ok "Claude Code sends the gate the agent's questions" || no "hooks.json doesn't route AskUserQuestion to guardrails_gate.sh"
+
+# Run 6, 2026-12-23: Claude Code writes its tool list into the transcript, so looking for the tool's name
+# there found a question nobody asked, and the checkpoint never fired.
+printf '%s\n' '{"type":"api-request-shape","shape":{"tools":[{"name":"AskUserQuestion","description":"Use this tool only when"}]}}' \
+  '{"type":"attachment","attachment":{"type":"prompt_snapshot","tools":[{"schema":{"name":"AskUserQuestion"}}]}}' > "$DR_T"
+dr run6 Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dr run6 Edit '{"file_path":"app/models/user.rb"}')"
+denied "$OUT" && grep -q "DECISIONS FIRST" <<< "$OUT" && ok "the tool list in the transcript doesn't count as asking" || no "the tool list counted as asking: $OUT"
+: > "$DR_T"
+
+# Run 6 also picked two gems and laid out two tables from the shell before its first Edit.
+n=0
+while IFS= read -r cmd; do
+  n=$((n + 1)); dr "dep$n" Skill '{"skill":"harness:guardrails"}' > /dev/null
+  OUT="$(dr "dep$n" Bash "$(jq -nc --arg c "$cmd" '{command:$c}')")"
+  denied "$OUT" && grep -q "DECISIONS FIRST" <<< "$OUT" && ok "waits for decisions: $cmd" || no "not held for decisions: $cmd: $OUT"
+done <<'E'
+cd /repo; bundle add rotp --version "~> 6.4" --skip-install && bundle add rqrcode 2>&1 | tail -3
+bin/rails g migration AddTwoFactorToUsers otp_secret:string 2>&1; ls db/migrate
+bundle exec rails generate model RecoveryCode user:references
+npm install --save-dev zod
+npm install "zod@^3"
+pnpm add zod
+yarn add zod
+cargo add serde
+go get github.com/pquerna/otp
+uv add pyotp
+poetry add pyotp
+python manage.py startapp accounts
+E
+OUT="$(dr dep1 Edit '{"file_path":"app/models/user.rb"}')"
+[ -z "$OUT" ] && ok "one stop covers the session: the edit after a held dependency goes through" || no "held twice: $OUT"
+OUT="$(dr dep1 Bash '{"command":"bundle add rotp"}')"
+[ -z "$OUT" ] && ok "the held dependency goes through on the retry" || no "dependency held twice: $OUT"
+OUT="$(dr early Bash '{"command":"bundle add rotp"}')"
+denied "$OUT" && grep -q "GUARDRAILS FIRST" <<< "$OUT" && ok "before guardrails loads, a new dependency waits like any other repo change" || no "dependency before guardrails let through: $OUT"
+
+# The stop is spent once per session, so a command that decides nothing must leave it for the real one.
+dr quiet Skill '{"skill":"harness:guardrails"}' > /dev/null
+while IFS= read -r cmd; do
+  OUT="$(dr quiet Bash "$(jq -nc --arg c "$cmd" '{command:$c}')")"
+  [ -z "$OUT" ] && ok "doesn't use up the stop: $cmd" || no "held for decisions: $cmd: $OUT"
+done <<'E'
+bundle install
+npm install
+npm install --save-dev
+npm ci
+npm install -g corepack
+npm install && npm test
+go get
+grep -rn "bundle add" docs
+git commit -m "Run bundle add rotp"
+bin/rails routes
+bin/rails g
+E
+OUT="$(dr quiet Bash "$(jq -nc --arg c "git commit -F - <<'EOF'
+Add rotp
+
+bundle add rotp
+EOF" '{command:$c}')")"
+[ -z "$OUT" ] && ok "a commit message that mentions a dependency command doesn't use up the stop" || no "commit message held: $OUT"
+OUT="$(dr quiet Edit '{"file_path":"app/models/user.rb"}')"
+denied "$OUT" && grep -q "DECISIONS FIRST" <<< "$OUT" && ok "the stop is still there for the first implementation edit" || no "the stop was used up: $OUT"
 rm -rf "$DR_R"
 
 run_gg sh3 Skill '{"skill":"harness:guardrails"}' rev1 > /dev/null

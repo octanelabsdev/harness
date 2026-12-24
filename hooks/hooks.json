@@ -46,7 +46,7 @@
         ]
       },
       {
-        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Skill|Read",
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit|Bash|Skill|Read|AskUserQuestion",
         "hooks": [
           { "type": "command", "command": "bash \"${CLAUDE_PLUGIN_ROOT}/hooks/guardrails_gate.sh\"" }
         ]

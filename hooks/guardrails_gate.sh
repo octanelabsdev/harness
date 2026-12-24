@@ -54,21 +54,44 @@ PROD_DEFAULTS=(
   '(terraform|tofu) OPTS (apply|destroy|import|taint|untaint|state (rm|mv|push))'
   'kubectl OPTS (exec|apply|delete|rollout|patch|edit|scale|replace|drain)'
 )
-# prod_command <command> -> echoes the first matching command segment
-prod_command() {
+# matching_segment <command, quotes already blanked> <pattern>... -> echoes the first matching command segment
+matching_segment() {
   local opts='([[:space:]]+-[^[:space:]]+([[:space:]]+[^-[:space:]][^[:space:]]*)?)*'
   local lead='^[[:space:]]*(sudo[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+)*((bundle|bundler)[[:space:]]+exec[[:space:]]+|npx[[:space:]]+|bunx[[:space:]]+)?([^[:space:]]*/)?'
-  local p pats=() seg
-  [ "$(hcfg '.guardrails_gate.prod_defaults' 'true')" = false ] || pats=("${PROD_DEFAULTS[@]}")
-  while IFS= read -r p; do [ -n "$p" ] && pats+=("$p"); done < <(harness_cfg_json | jq -r '.guardrails_gate.prod_commands[]? // empty' 2>/dev/null)
-  [ "${#pats[@]}" -gt 0 ] || return 1
+  local cmd="$1" p seg; shift
   while IFS= read -r seg; do
-    for p in "${pats[@]}"; do
+    for p in "$@"; do
       p="${p// OPTS /@}"; p="${p// /[[:space:]]+}"; p="${p//@/$opts[[:space:]]+}"
       printf '%s' "$seg" | grep -qE "$lead($p)([[:space:]]|\$)" && { printf '%s' "$seg" | sed -E 's/^[[:space:]]+//'; return 0; }
     done
-  done < <(blank_quotes "$1" | tr ';&|()`' '\n\n\n\n\n\n'; echo)
+  done < <(printf '%s' "$cmd" | tr ';&|()`' '\n\n\n\n\n\n'; echo)
   return 1
+}
+
+prod_command() {
+  local p pats=()
+  [ "$(hcfg '.guardrails_gate.prod_defaults' 'true')" = false ] || pats=("${PROD_DEFAULTS[@]}")
+  while IFS= read -r p; do [ -n "$p" ] && pats+=("$p"); done < <(harness_cfg_json | jq -r '.guardrails_gate.prod_commands[]? // empty' 2>/dev/null)
+  [ "${#pats[@]}" -gt 0 ] && matching_segment "$(blank_quotes "$1")" "${pats[@]}"
+}
+
+# Commands that settle part of the design from the shell: a new dependency, a generated model or migration.
+# Installing what the project already lists (`npm install`, `bundle install`) decides nothing.
+DESIGN_COMMANDS=(
+  '(bundle|cargo|uv|poetry) add'
+  'composer require'
+  '(npm|pnpm|yarn|bun) OPTS (install|i|add) OPTS [^-[:space:]][^[:space:]]*'
+  'go get OPTS [^-[:space:]][^[:space:]]*'
+  'rails (g|generate) [^-[:space:]][^[:space:]]*'
+  '(manage\.py|django-admin|python3? [^[:space:]]*manage\.py) startapp'
+  '(php )?artisan make:[a-z-]+'
+)
+design_command() {
+  local cmd seg
+  # A quoted argument still counts as one (`npm install "zod@^3"`), so quotes become a placeholder.
+  cmd=$(strip_heredocs "$1" | sed -E "s/'[^']*'/Q/g; s/\"[^\"]*\"/Q/g")
+  seg=$(matching_segment "$cmd" "${DESIGN_COMMANDS[@]}") || return 1
+  ! printf '%s' "$seg" | grep -qE '[[:space:]](-g|--global)([[:space:]]|$)'
 }
 
 # Every worktree of the repo counts as the repo: a sibling worktree holds the same code.
@@ -232,30 +255,37 @@ if [ -n "$gitdir" ] && IFS=$'\t' read -r red_rc red_at red_cmd 2>/dev/null < "$g
 fi
 
 # The gate sees the Skill call itself, because headless runs (--no-session-persistence) have no transcript.
+# Questions to the engineer are seen the same way. The transcript also holds Claude Code's own tool list,
+# so finding AskUserQuestion in it doesn't mean one was asked.
 case "$tool" in
   Skill) [[ "$(field .tool_input.skill)" =~ ^(harness:)?guardrails$ ]] && : > "$mark.loaded" 2>/dev/null; exit 0 ;;
+  AskUserQuestion) : > "$mark.decide" 2>/dev/null; exit 0 ;;
 esac
 # With the skill loaded, the first shell rewrite of a repo file is refused once. In clean-room runs the
 # agent's first write set its habit for the whole run: Edit first meant Edit throughout, a heredoc first
 # meant shell writes throughout, out of reach of the engineer's diff view and the pipeline gate.
 if [ -e "$mark.loaded" ]; then
-  # The engineer decides what gets built. The main agent's first edit to implementation code waits until
-  # it has asked about the choices the request leaves open, once per session. In clean-room runs 3-5 the
-  # agent picked limits, timeouts and an extra password prompt itself and only reported them afterwards.
-  case "$tool" in Edit|Write|MultiEdit|NotebookEdit)
-    path=$(field .tool_input.file_path); path=${path:-$(field .tool_input.notebook_path)}
-    case "$path" in "$repo"/*) rel=${path#"$repo"/} ;; /*) rel="" ;; *) rel=$path ;; esac
-    transcript=$(field .transcript_path)
-    if [ -z "$(field .agent_id)" ] && [ ! -e "$mark.decide" ] && [ -n "$rel" ] && path_under "$rel" impl_dirs &&
-       ! { [ -f "$transcript" ] && grep -qE '"name"[[:space:]]*:[[:space:]]*"AskUserQuestion"' "$transcript"; } &&
-       : > "$mark.decide" 2>/dev/null; then
+  # The engineer decides what gets built. The main agent's first edit to implementation code, new
+  # dependency or generated file waits until it has asked about the choices the request leaves open, once
+  # per session. In clean-room runs 3-5 the agent picked limits, timeouts and an extra password prompt
+  # itself and only reported them afterwards.
+  cmd=$(field .tool_input.command)
+  if [ -z "$(field .agent_id)" ] && [ ! -e "$mark.decide" ]; then
+    decides=false
+    case "$tool" in
+      Edit|Write|MultiEdit|NotebookEdit)
+        path=$(field .tool_input.file_path); path=${path:-$(field .tool_input.notebook_path)}
+        case "$path" in "$repo"/*) rel=${path#"$repo"/} ;; /*) rel="" ;; *) rel=$path ;; esac
+        [ -n "$rel" ] && path_under "$rel" impl_dirs && decides=true ;;
+      Bash) design_command "$cmd" && decides=true ;;
+    esac
+    if [ "$decides" = true ] && : > "$mark.decide" 2>/dev/null; then
       note=""
       jq -n '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:
-        "DECISIONS FIRST (once per session): before the first change to implementation code, check the request with the engineer. List each choice the request leaves open: values, limits, timeouts, wording, behavior, and anything you would add that was not asked for, including what a harness checklist recommends. Give your recommendation for each and ask with AskUserQuestion. Build only what the engineer confirms. If the request settles every choice, tell the engineer that in one line, then retry this edit."}}'
+        "DECISIONS FIRST (once per session): before the first implementation edit, new dependency or generated file, check the request with the engineer. List each choice the request leaves open: values, limits, timeouts, wording, behavior, dependencies, how data is stored, and anything you would add that was not asked for, including what a harness checklist recommends. Give your recommendation for each and ask with AskUserQuestion. Build only what the engineer confirms. If the request, or what the engineer already told you, settles every choice, say that in one line, then retry."}}'
       exit 0
-    fi ;;
-  esac
-  cmd=$(field .tool_input.command)
+    fi
+  fi
   if [ "$tool" = Bash ] && [ -z "$(field .agent_id)" ] && [ ! -e "$mark.shell" ] &&
      shell_edits_content "$cmd" && ! bash_writes_outside_repo_only "$cmd" && : > "$mark.shell" 2>/dev/null; then
     note=""
@@ -274,8 +304,10 @@ case "$tool" in
   Bash)
     cmd=$(field .tool_input.command)
     if prod=$(prod_command "$cmd"); then budget="$mark.prod"; else
-    bash_writes "$cmd" || exit 0
-    bash_writes_outside_repo_only "$cmd" && exit 0
+    if ! design_command "$cmd"; then
+      bash_writes "$cmd" || exit 0
+      bash_writes_outside_repo_only "$cmd" && exit 0
+    fi
     # Its own budget, so false denies on writes it can't resolve never use up the file-edit denies.
     budget="$mark.bash"; fi ;;
   *) exit 0 ;;
