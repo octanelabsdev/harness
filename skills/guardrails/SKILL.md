@@ -23,7 +23,7 @@ one reference the current moment calls for, not all of them.
 | are about to plan or delegate an implementation, add a new abstraction/option/flag/dependency/file, or report a diff wider than the ask | `references/SCOPE.md` |
 | write code that takes input, decides who may see or change something, builds a query/command/path/URL/HTML, handles a secret or personal data, signs users in or out or changes account security, or adds a dependency | `references/SECURITY.md` |
 | are guiding while the engineer writes the code ("You lead, agent guides"), or are handed a job during it | `references/GUIDE.md` |
-| surface a problem that isn't the current task (a gap, stale data, a dead job, a bug next door) | `references/VERIFY.md` (V13) |
+| surface a problem that isn't the current task (a gap, stale data, a dead job, a bug next door), or are about to say how serious a bug is | `references/VERIFY.md` (V13) |
 
 Each reference states its trigger in its opening line and lists IDed items with an echo protocol
 (`PASS`/`FAIL`/`N/A`, each with quoted evidence). The playbooks are stack-agnostic; examples span
