@@ -840,7 +840,7 @@ many_files() { local i; for i in $(seq 1 "$2"); do printf 'x = %s\n' "$i" > "$1/
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
 many_files "$R" 11
 stop_all "$R"
-[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] \
+[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] && [[ "$OUT" == *"its own PR or as its own commit in one PR"* ]] \
   && ok "11 changed files -> the agent is sent back to propose a split and ask the engineer" || no "split ask: rc=$RC out=$OUT"
 stop_all "$R"
 [ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "it asks once per base; after the engineer answers, the turn ends" || no "split repeat: rc=$RC out=$OUT"
