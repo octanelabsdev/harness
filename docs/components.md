@@ -289,19 +289,36 @@ are resolved. Anything else (`sed -i`, `cp`, an unset variable, a relative path 
 heredoc fed to anything but `cat` or `tee`) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.
 
-**Decisions first: the engineer decides what gets built.** After the skill is loaded, the main
-agent's first Edit or Write to implementation code (`impl_dirs`) is **denied** once per session until
-it has asked the engineer about the choices the request leaves open: values, limits, timeouts,
-wording, behavior, dependencies, how data is stored, and anything it would add that was not asked
-for, including what a harness checklist recommends. Each comes with a recommendation, asked with
-AskUserQuestion. The first shell command that adds a dependency or generates code (`bundle add`,
-`npm install <package>`, `rails generate`, `manage.py startapp`) counts as that first change too;
-installing what the project already lists doesn't. An agent that already asked isn't stopped. If the
-request, or what the engineer already said, settles every choice, the agent says so in one line and
-the retry goes through. Subagents and edits outside `impl_dirs` are left alone. Why: in clean-room
-runs 3 to 5 the agent picked limits, timeouts and an extra password prompt itself and reported them
-only after building them. The security checklist follows the same rule: a fix that adds something
-the user sees or must do, beyond the request, is recommended and asked about first.
+**Plan first: the engineer decides what gets built.** Once the skill is loaded, the first change to
+implementation code (`impl_dirs`) is **denied** until the engineer has answered. The first shell command
+that adds a dependency or generates code (`bundle add`, `npm install <package>`, `rails generate`,
+`manage.py startapp`) counts as that change too; installing what the project already lists doesn't. The
+agent shows a short plan and asks with AskUserQuestion:
+
+1. the choices the request leaves open (values, limits, timeouts, wording, behavior, dependencies, how
+   data is stored), each with a recommendation
+2. anything it would add that was not asked for, including what a harness checklist recommends
+3. the parts, in order, with the files in each
+
+Retrying doesn't get past the stop. Answering the question, approving a plan in plan mode, or replying in
+chat after the refusal does, and one answer lasts the session. Reports from subagents and background
+tasks don't count. A small fix gets one question; edits outside `impl_dirs` get none. The gate can tell
+that you answered, not whether the plan was good.
+
+**Size stop: 10 files or 400 lines.** A write that takes the uncommitted work past 10 files or 400 lines
+(tests and new files included, `.claude/` not) is **denied** until the engineer has answered: finish and
+commit a smaller part first, or continue as one change. The count starts again at each commit, and your
+answer lasts until then. Each git worktree is measured on its own. Changes with no implementation files,
+and conflict resolution during a merge or rebase, aren't held. The [verification
+gate](#verification-gate-verification_gate-stop-hook) uses the same limit at the end of a turn and
+doesn't ask again about a change you already answered for.
+
+Both stops also hold subagents, which are told to hand back to the main agent, because only it can ask.
+In headless runs (`claude -p`, the SDK) nobody can answer, so each stop refuses once, tells the agent to
+write its choices in the report, and lets the retry through. Building one part, having it reviewed and
+committing it before the next is an instruction, not something the gate checks. Why: in clean-room runs 3
+to 6 the agent picked limits, timeouts and dependencies itself and reported them afterwards. In run 6 it
+wrote 30 files in 90 seconds before its first question, and the size question came after all of them.
 
 **The first shell rewrite of a repo file is refused once.** After the skill is loaded, the main
 agent's first Bash command that rewrites a repo file's contents (`sed -i`, `perl -i`, a script that

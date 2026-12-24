@@ -28,3 +28,5 @@ A senior engineer's instinct is to delete, not to add. The simple version is eas
 
 ## When the ask itself is big
 Large asks still have a smallest version. Build that, show it, and let the human choose the next step — phased work beats one large speculative diff.
+Plan the parts before the first edit, each within 10 files and 400 lines with its tests. Build one part, test
+it, have it reviewed, show it, and commit it once the human approves. Then start the next.

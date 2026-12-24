@@ -110,6 +110,13 @@ harness_diff_size() { # harness_diff_size <repo> -> "<files> <lines>"
   printf '%s %s\n' "$files" "$lines"
 }
 
+# Past this size a change is hard to review well.
+HARNESS_REVIEW_MAX_FILES=10
+HARNESS_REVIEW_MAX_LINES=400
+harness_over_review_limit() { # harness_over_review_limit <files> <lines>
+  [ "$1" -gt "$HARNESS_REVIEW_MAX_FILES" ] || [ "$2" -gt "$HARNESS_REVIEW_MAX_LINES" ]
+}
+
 # Green test runs, recorded per working-tree hash so a gate can tell a tested tree from an untested
 # one. The record lives in the git common dir, shared by every worktree and never committed.
 harness_pass_file() { # harness_pass_file <repo>
