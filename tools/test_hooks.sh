@@ -1319,7 +1319,7 @@ stopped "$OUT" "hand this back" && ok "a subagent is held at the limit too" || n
 OUT="$(dr_write sz .claude/current-story.yaml)"
 [ -z "$OUT" ] && ok "harness files under .claude/ aren't held" || no ".claude edit held: $OUT"
 OUT="$(dr sz Bash '{"command":"git add -A && git commit -m \"Part 1\""}')"
-[ -z "$OUT" ] && ok "committing the part isn't held" || no "commit held: $OUT"
+stopped "$OUT" "COMMIT STOP" && ok "a part built since the last answer isn't committed unseen" || no "unseen part committed: $OUT"
 OUT="$(dr sz Bash '{"command":"bin/rails g migration AddX"}')"
 stopped "$OUT" "SIZE STOP" && ok "a generator is held at the limit" || no "generator passed: $OUT"
 dr_answer sz
@@ -1351,6 +1351,51 @@ stopped "$OUT" "SIZE STOP" && [ -z "$(dr_write sz app/models/m11.rb)" ] \
 OUT="$(dr sz Bash '{"command":"sed -i s/a/b/ app/models/m1.rb"}' "" "$DR_W")"
 [ -n "$OUT" ] && ok "a shell rewrite in the oversized worktree is refused" || no "shell rewrite passed in the worktree"
 git -C "$DR_R" worktree remove --force "$DR_W"
+
+# Run 7, 2026-12-24: one yes covered two fixes and their commit, so the fixes went in unseen.
+dr_reset
+commit='{"command":"git add -A && git commit -q -F - <<'"'E'"'\nAdd limits\nE"}'
+dr_commit() { dr "$1" Bash "${2:-$commit}" "${3:-}" "${4:-}"; }
+dr_says cs "Add two-factor authentication"
+printf 'a\n' > "$DR_R/app/user.rb"
+OUT="$(dr_commit cs)"
+stopped "$OUT" "COMMIT STOP" && grep -q "app/user.rb" <<< "$OUT" && ok "a commit waits when code changed after the request, guardrails loaded or not" || no "commit of unseen code: $OUT"
+stopped "$(dr_commit cs)" "COMMIT STOP" && ok "retrying the commit is refused again" || no "commit retry got through"
+dr_says cs "<task-notification><status>completed</status></task-notification>"
+stopped "$(dr_commit cs)" "COMMIT STOP" && ok "a background task can't approve the commit" || no "an automated message approved the commit"
+dr_answer cs
+OUT="$(dr_commit cs)"
+[ -z "$OUT" ] && ok "after the engineer answers, the commit goes through" || no "commit held after the answer: $OUT"
+[ -z "$(dr_commit cs "$commit" sub2)" ] && ok "a subagent can commit what the engineer approved" || no "subagent commit held after approval"
+printf 'b\n' > "$DR_R/app/user.rb"
+stopped "$(dr_commit cs)" "COMMIT STOP" && ok "a fix made after the yes needs its own yes" || no "the old yes covered a later fix"
+stopped "$(dr_commit cs "$commit" sub2)" "hand this back" && ok "nor can a subagent commit it" || no "subagent committed unseen code"
+dr_says cs "looks good, commit it"
+[ -z "$(dr_commit cs)" ] && ok "a reply in chat approves the commit" || no "commit held after a chat reply"
+printf 'x\n' > "$DR_R/test/user_test.rb"; printf 'x\n' > "$DR_R/docs/user.md"
+[ -z "$(dr_commit cs)" ] && ok "later test and docs changes don't hold the commit" || no "commit held for tests or docs"
+! grep -q "in one step" <<< "$(dr_commit cs "${commit/Add limits/Stop using sed -i here}")" \
+  && ok "a commit message that mentions sed -i isn't an edit" || no "the commit message was read as an edit"
+stopped "$(dr_commit cs '{"command":"sed -i s/b/c/ app/user.rb && git commit -am x"}')" "in one step" \
+  && ok "editing and committing in one command is refused" || no "an edit hid inside the commit command"
+git -C "$DR_R" add -A; git -C "$DR_R" commit -qm "user"
+[ -z "$(dr_commit cs '{"command":"git commit --amend -m y"}')" ] && ok "rewording a commit isn't held" || no "amend held"
+git -C "$DR_R" rm -q app/user.rb
+stopped "$(dr_commit cs)" "app/user.rb" && ok "a deleted file counts as a change" || no "unseen deletion committed"
+touch "$DR_R/.git/MERGE_HEAD"; OUT="$(dr_commit cs)"; rm -f "$DR_R/.git/MERGE_HEAD"
+[ -z "$OUT" ] && ok "committing a merge isn't held" || no "merge commit held: $OUT"
+git -C "$DR_R" reset -q --hard
+DR_W2="$DR_R/.claude/worktrees/cs"; git -C "$DR_R" worktree add -q "$DR_W2"; mkdir -p "$DR_W2/app"; printf 'x\n' > "$DR_W2/app/w.rb"
+stopped "$(dr_commit cs "$(jq -nc --arg d "$DR_W2" '{command:"git -C \($d) commit -am x"}')")" "app/w.rb" \
+  && ok "a commit in another worktree is checked against that worktree" || no "worktree commit not held"
+dr_answer cs
+[ -z "$(dr_commit cs "$commit" "" "$DR_W2")" ] && ok "an answer covers the code in every worktree" || no "worktree commit held after the answer"
+git -C "$DR_R" worktree remove --force "$DR_W2"
+printf 'h\n' > "$DR_R/app/h.rb"
+OUT="$(DR_ENTRY=sdk-cli dr_commit csh)"
+stopped "$OUT" "Nobody can answer" && [ -z "$(DR_ENTRY=sdk-cli dr_commit csh)" ] && ok "a headless commit is refused once, then goes through" || no "headless commit: $OUT"
+[ -z "$(dr_commit cs2 '{"command":"git push"}')" ] && ok "a push isn't a commit" || no "push held"
+dr_reset
 
 # Run 6, 2026-12-23: Claude Code writes its tool list into the transcript, so looking for the tool's name
 # there found a question nobody asked, and the checkpoint never fired.

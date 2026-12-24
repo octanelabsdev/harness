@@ -11,8 +11,9 @@
 # Commands that reach a remote environment (kamal deploy, kubectl exec...) wait for the skill too, and a
 # red test run fires DEBUG (see below).
 #
-# Two stops wait for the engineer, not for a skill: PLAN FIRST before any implementation, and SIZE STOP
-# when uncommitted work grows past the review limit. Only an answer clears them (see engineer_stops).
+# Three stops wait for the engineer, not for a skill: PLAN FIRST before any implementation, SIZE STOP
+# when uncommitted work grows past the review limit (see engineer_stops), and COMMIT STOP when code
+# changed after the engineer last spoke (see commit_stop). Only an answer clears them.
 #
 # Defaults ON; set components.guardrails_gate to false in .claude/harness.json to turn it off.
 set -uo pipefail
@@ -221,10 +222,31 @@ if [ "$(field .hook_event_name)" = SessionStart ]; then
   exit 0
 fi
 
+# Uncommitted implementation files of one worktree, one per line: worktree, content hash, path.
+impl_state() { # impl_state <worktree>
+  local d f specs=()
+  while IFS= read -r d; do [ -n "$d" ] && specs+=(":(top,literal)$d"); done < <(stack_dirs impl_dirs)
+  [ "${#specs[@]}" -gt 0 ] || return 0
+  git --no-optional-locks -C "$1" status --porcelain -z -uall --no-renames -- "${specs[@]}" 2>/dev/null |
+    while IFS= read -r -d '' f; do
+      f="${f:3}"
+      printf '%s\t%s\t%s\n' "$1" "$(git -C "$1" hash-object -- "$f" 2>/dev/null || echo gone)" "$f"
+    done
+}
+
+# What the code looked like when the engineer last spoke, in every worktree.
+record_seen() {
+  local r t tmp="$smark.seen.$$"
+  while IFS= read -r t; do impl_state "$t"; done > "$tmp" 2>/dev/null < <(
+    repo_roots | while IFS= read -r r; do git -C "$r" rev-parse --show-toplevel 2>/dev/null; done | sort -u)
+  mv -f "$tmp" "$smark.seen" 2>/dev/null
+}
+
 # The engineer answered. `.decide` lasts the session. A size answer lasts until the next commit, in the
 # marker the verification gate also reads, so the same change isn't asked about twice.
 engineer_answered() {
   local sha tree
+  record_seen
   : > "$smark.decide" 2>/dev/null
   if [ -f "$smark.size-wait" ]; then
     while IFS=$'\t' read -r sha tree; do
@@ -238,11 +260,11 @@ case "$(field .hook_event_name)" in
     case "$tool" in AskUserQuestion|ExitPlanMode) engineer_answered ;; esac
     exit 0 ;;
   UserPromptSubmit)
-    # A reply in chat counts only while a stop is waiting for one; the request itself came before it.
     # Reports from other agents and background tasks arrive as prompts too, and nobody typed those.
-    if [ -e "$smark.decide-wait" ] || [ -e "$smark.size-wait" ]; then
-      field .prompt | grep -qE '<(task-notification|agent-message|teammate-message)[ >]' || engineer_answered
-    fi
+    field .prompt | grep -qE '<(task-notification|agent-message|teammate-message)[ >]' && exit 0
+    # A reply in chat clears the plan and size stops only while one is waiting; the request itself came
+    # before them. For the commit stop every message counts, because only later changes are held.
+    if [ -e "$smark.decide-wait" ] || [ -e "$smark.size-wait" ]; then engineer_answered; else record_seen; fi
     exit 0 ;;
 esac
 
@@ -305,14 +327,20 @@ locate() {
   rel="$dir/$rest"; rel="${rel#"$tree"/}"
 }
 
-# Uncommitted work past the review limit, counting the file about to be added. Conflict resolution during
-# a merge or rebase touches files someone else already reviewed, so it doesn't count.
-past_review_limit() { # past_review_limit <rel or ""> ; uses tree, sets size_sha size_files size_lines
+# Conflict resolution touches files someone else already reviewed, so the size and commit stops skip it.
+merging() { # merging <worktree>
   local f gd
+  gd=$(git -C "$1" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
+  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$gd/$f" ] && return 0; done
+  return 1
+}
+
+# Uncommitted work past the review limit, counting the file about to be added.
+past_review_limit() { # past_review_limit <rel or ""> ; uses tree, sets size_sha size_files size_lines
+  local f
   size_sha=$(git -C "$tree" rev-parse --verify -q HEAD || echo none)
   [ "$(cat "$tree/.claude/.review/split-advised" 2>/dev/null)" = "$size_sha" ] && return 1
-  gd=$(git -C "$tree" rev-parse --path-format=absolute --git-dir 2>/dev/null) || return 1
-  for f in MERGE_HEAD CHERRY_PICK_HEAD REVERT_HEAD rebase-merge rebase-apply; do [ -e "$gd/$f" ] && return 1; done
+  merging "$tree" && return 1
   read -r size_files size_lines < <(harness_diff_size "$tree")
   if [ -z "$1" ]; then
     design_command "$cmd" && size_files=$((size_files + 1))
@@ -368,7 +396,33 @@ Build only what the engineer confirms, one part at a time: build it, test it, ha
     deny "SIZE STOP: this write brings the uncommitted work to $size_files files and $size_lines lines (limit: $HARNESS_REVIEW_MAX_FILES files or $HARNESS_REVIEW_MAX_LINES lines). Writes are refused until the engineer has answered. Stop building. Tell the engineer what works now, what is left, and which files would make up a part they can review and commit now, then ask with AskUserQuestion: finish and commit that part first, or continue as one change? Recommend the smaller part unless it can't stand on its own. The count starts again at each commit.$agent_note"
   fi
 }
+
+# A yes covers the code as it was when the engineer gave it. In clean-room run 7 the engineer approved two
+# fixes and their commit in one answer, so the fixes were committed before anyone had seen them.
+commit_stop() {
+  local tree changed list how
+  [ "$tool" = Bash ] && [ "$(harness_ship_kind "$cmd")" = commit ] || return 0
+  tree=$(git -C "$(harness_command_dir "$cmd" "${cwd:-$repo}")" rev-parse --show-toplevel 2>/dev/null) || return 0
+  outside_repo "$tree/x" && return 0
+  merging "$tree" && return 0
+  if blank_quotes "$(strip_heredocs "$cmd")" | grep -qE '(sed|perl|ruby)[[:space:]]+(-[a-zA-Z]*[[:space:]]+)*-[a-zA-Z]*i|rubocop[[:space:]].*-[aA]([[:space:]]|$)|git[[:space:]]+apply[[:space:]]'; then
+    deny "COMMIT STOP: this command changes files and commits them in one step, so nobody can see the change first. Make the change on its own, show it to the engineer, then commit."
+  fi
+  changed=$(impl_state "$tree" | awk -v seen="$smark.seen" 'BEGIN { while ((getline l < seen) > 0) s[l] = 1 } !($0 in s)' | cut -f3-)
+  [ -n "$changed" ] || return 0
+  list=$(printf '%s\n' "$changed" | head -n 10 | sed 's/^/  /')
+  [ "$(printf '%s\n' "$changed" | wc -l)" -gt 10 ] && list="$list"$'\n'"  and more"
+  how="Show the engineer what changed since then, with the test and review results, and ask with AskUserQuestion whether to commit it. Ask about this commit only: the next part is a separate question."
+  [ -n "$(field .agent_id)" ] && how="You are a subagent and can't ask: stop here and hand this back to the main agent."
+  case "${CLAUDE_CODE_ENTRYPOINT:-}" in
+    sdk-*) record_seen; how="Nobody can answer in this run: list these changes in the report, then retry." ;;
+  esac
+  deny "COMMIT STOP: this code changed after the engineer last answered, so they haven't agreed to commit it:
+$list
+An approval given before the change doesn't cover it, and retrying is refused again. $how"
+}
 cmd=$(field .tool_input.command)
+commit_stop
 
 # With the skill loaded, the first shell rewrite of a repo file is refused once. In clean-room runs the
 # agent's first write set its habit for the whole run: Edit first meant Edit throughout, a heredoc first

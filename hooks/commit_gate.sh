@@ -26,22 +26,7 @@ event=$(field .hook_event_name)
 cmd=$(field .tool_input.command)
 cwd=$(field .cwd); cwd=${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}
 
-unquote() { local s="$1"; case "$s" in \"*\"|\'*\') s="${s:1:${#s}-2}" ;; esac; printf '%s' "$s"; }
-expand_home() {
-  local s; s=$(unquote "$1")
-  case "$s" in "~"|"~/"*) s="$HOME${s:1}" ;; esac
-  s="${s//\$\{HOME\}/$HOME}"; printf '%s' "${s//\$HOME/$HOME}"
-}
-
-# The repo the command acts on: a leading `cd <dir>`, else `git -C <dir>`, else the shell's cwd.
-target_dir() {
-  local d="" cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
-  local gc_re='git[[:space:]]+-C[[:space:]]+("[^"]*"|[^[:space:];&|]+)'
-  if [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(expand_home "${BASH_REMATCH[1]}"); fi
-  case "$d" in "") printf '%s' "$cwd" ;; /*) printf '%s' "$d" ;; *) printf '%s' "$cwd/$d" ;; esac
-}
-
-repo=$(git -C "$(target_dir "$cmd")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+repo=$(git -C "$(harness_command_dir "$cmd" "$cwd")" rev-parse --show-toplevel 2>/dev/null) || exit 0
 export CLAUDE_PROJECT_DIR="$repo"   # read that repo's harness.json, not the session's
 harness_load_cfg
 
@@ -74,20 +59,6 @@ plain_test_run() {
     -e 's/([[:space:]]+[0-9&]?>>?[[:space:]]*&?[^[:space:];&|<>]+)+[[:space:]]*$//' \
     -e 's/[[:space:]]+$//')
   [ "$c" = "$test_cmd" ]
-}
-
-# commit, push (git push or gh pr create), or nothing. Heredoc bodies and quoted strings are dropped
-# first, so a commit message or a note that mentions `git push` doesn't count.
-ship_kind() {
-  local s git_re='(^|[;&|(]|[[:space:]])git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+'
-  s=$(printf '%s\n' "$1" | awk -v q="'" '
-    d != "" { line = $0; sub(/^\t+/, "", line); if (line == d) d = ""; next }
-    { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); gsub("^<<-?[ \t]*[\"" q "]?", "", d) } }' |
-    sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
-  [[ "$s" == *--dry-run* ]] && return 0
-  if printf '%s' "$s" | grep -qE "${git_re}commit([[:space:]]|$)"; then echo commit
-  elif printf '%s' "$s" | grep -qE "${git_re}push([[:space:]]|$)|(^|[;&|(]|[[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"; then echo push
-  fi
 }
 
 deny() { jq -n --arg r "$1" '{hookSpecificOutput:{hookEventName:"PreToolUse",permissionDecision:"deny",permissionDecisionReason:$r}}'; exit 0; }
@@ -127,7 +98,7 @@ secret_hits() {
     else cat "$repo/$f"; fi | grep -v 'gitleaks:allow' | scan_secrets | sed "s|^|  $f: |"
   done
 }
-if [ "$event" = PreToolUse ] && [ "$(ship_kind "$cmd")" = commit ] && hits="$(secret_hits)" && [ -n "$hits" ]; then
+if [ "$event" = PreToolUse ] && [ "$(harness_ship_kind "$cmd")" = commit ] && hits="$(secret_hits)" && [ -n "$hits" ]; then
   msg="COMMIT GATE — the change adds what looks like a secret:
 $hits
 Move it to an environment variable or the app's credential store and keep it out of the commit. If it was ever committed or pushed, rotate it. For a false positive such as a test fixture, add a \`gitleaks:allow\` comment on its line."
@@ -160,7 +131,7 @@ security_scans() {
       if has 'go\.(mod|sum)' && command -v govulncheck >/dev/null; then echo "govulncheck ./..."; fi ;;
   esac
 }
-if [ "$event" = PreToolUse ] && [ "$(ship_kind "$cmd")" = commit ]; then
+if [ "$event" = PreToolUse ] && [ "$(harness_ship_kind "$cmd")" = commit ]; then
   while IFS= read -r scan; do
     [ -n "$scan" ] || continue
     src=0; scan_out="$(cd "$repo" && bash -c "$(harness_wrap_ruby "$repo" "$scan")" 2>&1)" || src=$?
@@ -201,7 +172,7 @@ serialize_run() {
 
 # Every test run, narrow ones included, goes through run_tests.sh, which records its exit code for the
 # guardrails gate. A step after the runner that replaces the exit code would make a red run look green.
-if [ -z "$(ship_kind "$cmd")" ] && runner="$(harness_test_runner_of "$repo" "$cmd")"; then
+if [ -z "$(harness_ship_kind "$cmd")" ] && runner="$(harness_test_runner_of "$repo" "$cmd")"; then
   if harness_test_masked "$cmd" "$runner"; then
     msg="TEST RUN: a step after \`$runner\` (\`;\`, \`|\` or \`||\`) replaces its exit code, so a red run looks green. Run it on its own: \`$runner ... > <log> 2>&1\`, with run_in_background for a long suite, then read <log>. The real exit code then reaches you and the harness."
     if [ -f "$repo/.claude/.verification-warn" ]; then
@@ -220,7 +191,7 @@ if [ -z "$(ship_kind "$cmd")" ] && runner="$(harness_test_runner_of "$repo" "$cm
   exit 0
 fi
 
-kind=$(ship_kind "$cmd")
+kind=$(harness_ship_kind "$cmd")
 [ -n "$kind" ] || exit 0
 
 key=""; can_run=1

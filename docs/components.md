@@ -313,12 +313,21 @@ and conflict resolution during a merge or rebase, aren't held. The [verification
 gate](#verification-gate-verification_gate-stop-hook) uses the same limit at the end of a turn and
 doesn't ask again about a change you already answered for.
 
-Both stops also hold subagents, which are told to hand back to the main agent, because only it can ask.
+**Commit stop: no commit of code you haven't been told about.** A `git commit` is **denied** when an
+uncommitted file in `impl_dirs` changed after you last answered a question or typed a message. A yes to
+"fix these two bugs and commit" covers the fixes, not the commit: the agent makes them, shows you the
+result, and asks again. A command that edits files and commits in one step (`sed -i ... && git commit`) is
+denied too. Changes only to tests or docs, and conflict resolution during a merge or rebase, aren't held.
+Any message you type counts, so the stop guarantees you had a chance to speak after the last change, not
+that you said yes to the commit. It works whether or not the skill is loaded.
+
+All three stops also hold subagents, which are told to hand back to the main agent, because only it can ask.
 In headless runs (`claude -p`, the SDK) nobody can answer, so each stop refuses once, tells the agent to
-write its choices in the report, and lets the retry through. Building one part, having it reviewed and
-committing it before the next is an instruction, not something the gate checks. Why: in clean-room runs 3
+write its choices in the report, and lets the retry through. Stopping between two parts that you approved
+together is an instruction, not something the gate checks. Why: in clean-room runs 3
 to 6 the agent picked limits, timeouts and dependencies itself and reported them afterwards. In run 6 it
 wrote 30 files in 90 seconds before its first question, and the size question came after all of them.
+In run 7 one answer approved two fixes and their commit, so they were committed before anyone saw them.
 
 **The first shell rewrite of a repo file is refused once.** After the skill is loaded, the main
 agent's first Bash command that rewrites a repo file's contents (`sed -i`, `perl -i`, a script that
