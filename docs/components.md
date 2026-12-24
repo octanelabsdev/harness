@@ -382,7 +382,29 @@ item's ID with one line of evidence.
 | naming existing code as the pattern to follow, or adding new behavior to existing code in its style | PRECEDENT |
 | planning/delegating, adding an abstraction/option/dependency/file, or a diff wider than the ask | SCOPE |
 | writing code that takes input, checks who may do what, builds a query/command/path/URL/HTML, handles secrets, or touches sign-in, sessions or account security | SECURITY |
-| surfacing a problem that isn't the current task | VERIFY (V13) — file it as a card and a backlog entry, without asking |
+| surfacing a problem that isn't the current task, or saying how serious a bug is | VERIFY (V13) — grade it with [bug triage](#bug-triage), file it as a card and a backlog entry without asking |
+
+### Bug triage
+How serious a bug is follows from facts, so a script works it out: `ruby
+${CLAUDE_PLUGIN_ROOT}/tools/bug_triage.rb <findings.yaml>`. The agent answers yes/no facts, each with
+evidence. The first yes sets the severity, and whether the code is live sets the action:
+
+| Fact, checked in this order | Severity | Live in production | Not live yet |
+|---|---|---|---|
+| Someone can see, change or do something they may not, even with a forged request | critical | fix now, before any other work | fix before it ships |
+| Data or money is lost, wrong, or saved to the wrong record | critical | fix now, before any other work | fix before it ships |
+| A user can't finish a task, with no other way to do it in the product | critical | fix now, before any other work | fix before it ships |
+| A feature does something other than what it says | major | fix next, before new feature work | fix before it ships |
+| None of these | minor | file a card | file a card |
+
+There is no input for who caused the bug, and a file that offers one ("pre-existing") is refused. That
+decides which PR the fix goes in, not how serious it is. An unknown or missing fact, or one without
+evidence, leaves the bug **not graded** and names what to find out. Any critical or major bug fails the
+triage (exit 1), and the QA verdict follows it. The agent still asks before it fixes anything. The script
+can't tell whether an answer is true, so read the evidence.
+
+Why it exists: a QA pass found four major bugs live in production, and the report called it a pass
+"because this PR didn't cause them".
 
 ### `story-writer`
 Turns a PRD / cited source / structured input into a Definition-of-Ready card. Its inviolable rule:
