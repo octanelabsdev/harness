@@ -17,6 +17,8 @@
 #     exit 2 = missing / malformed / not the reviewer's own report /
 #              a finding cites a non-diff line                              -> block
 #     exit 3 = a real review, but of an older diff (edited after review)    -> block, re-review
+#   review_verify.sh --head [artifact-path]   the same, against HEAD instead of the working tree: what a
+#                                        push ships. Needs an artifact with a base.
 #
 # Committing reviewed work: with a base stamped, the gate re-renders the current tree against base, so
 # the reviewed changes can be committed (in any number of commits) and the artifact stays fresh. Any
@@ -29,6 +31,8 @@
 # jq is the only dependency (already required by the hooks). No ruby. Run from the repo root.
 set -uo pipefail
 command -v jq >/dev/null 2>&1 || { echo "review: jq is required but not on PATH" >&2; exit 2; }
+
+at_head=""; [ "${1:-}" = --head ] && { at_head=1; shift; }
 
 # .claude/ is excluded from every rendering — it holds config + markers, including this review artifact
 # itself; including it would make writing the review change the very diff the review records.
@@ -44,6 +48,11 @@ uncommitted_diff() {
 
 # base_diff <commit> — the tree vs base, rendered the same whether the changes are committed or not.
 base_diff() {
+  if [ -n "$at_head" ]; then
+    git diff --no-renames --diff-filter=a "$1" HEAD -- . ':(exclude).claude'
+    git diff --no-renames --diff-filter=A "$1" HEAD -- . ':(exclude).claude'
+    return
+  fi
   git diff --no-renames --diff-filter=a "$1" -- . ':(exclude).claude'
   local f
   while IFS= read -r -d '' f; do
@@ -98,6 +107,7 @@ if [[ "$BASE" =~ ^[0-9a-f]{40}([0-9a-f]{24})?$ ]]; then
     || { echo "review: artifact base $BASE is not a commit in this repo" >&2; exit 2; }
 else
   BASE=""
+  [ -z "$at_head" ] || { echo "review: $ART has no base, so it can't be checked against HEAD" >&2; exit 2; }
 fi
 
 if [ "$(diff_sha)" != "$(jq -r '.diff_sha' "$ART")" ]; then
