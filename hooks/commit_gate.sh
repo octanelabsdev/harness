@@ -234,9 +234,11 @@ else
   if [ -n "$base" ] && ! git -C "$repo" diff --name-only "$base" HEAD 2>/dev/null | impl_in && ! dirty_impl; then
     exit 0
   fi
-  # Uncommitted implementation changes mean the working tree isn't what gets pushed, so only a pass
-  # recorded for HEAD's own tree counts.
-  if dirty_impl; then key=$(harness_head_tree "$repo"); can_run=0; fi
+  # A push ships HEAD, so a pass for HEAD's own tree counts whatever is uncommitted (a hook that rewrites
+  # a lockfile, say). With uncommitted implementation changes it's the only pass that counts.
+  head_tree=$(harness_head_tree "$repo")
+  if dirty_impl; then key="$head_tree"; can_run=0
+  elif has_pass "$head_tree"; then key="$head_tree"; fi
 fi
 [ -n "$key" ] || key=$(worktree_tree) || finish
 

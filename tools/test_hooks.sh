@@ -1433,6 +1433,10 @@ OUT="$(run_cg PreToolUse 'git commit -am "v4"')"; before=$(runs)
 git -C "$R" add -A && git -C "$R" commit -qm v4
 OUT="$(run_cg PreToolUse 'git push -u origin feature')"
 [ -z "$OUT" ] && [ "$(runs)" = "$before" ] && ok "a pass recorded before the commit covers the push" || no "push after green commit: runs=$(runs) out=$OUT"
+printf 'rewritten by a commit hook\n' > "$R/bun.lock"
+OUT="$(run_cg PreToolUse 'git push -u origin feature')"
+[ -z "$OUT" ] && [ "$(runs)" = "$before" ] && ok "a lockfile changed after the commit doesn't rerun the suite for a push whose HEAD passed" || no "push reran the suite for an uncommitted lockfile: runs=$(runs) out=$OUT"
+rm -f "$R/bun.lock"
 printf 'v6\n' > "$R/lib/a.rb"
 OUT="$(run_cg PreToolUse 'gh pr create --fill')"
 [ -z "$OUT" ] && ok "a dirty working tree doesn't block a push when HEAD itself passed" || no "push of a tested HEAD denied: $OUT"
