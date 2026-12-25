@@ -201,9 +201,9 @@ rerun the suite.
 
 Only commits and pushes that touch the implementation surface (`impl_dirs`) are gated. A commit counts
 when the working tree has implementation changes. A push or PR counts when HEAD differs from its
-upstream (or `origin/HEAD`, `origin/main`, `origin/master`) in `impl_dirs`. A push with uncommitted
-implementation changes checks HEAD's own tree and never runs the suite, because the working tree isn't
-what gets pushed.
+upstream (or `origin/HEAD`, `origin/main`, `origin/master`) in `impl_dirs`. A push ships HEAD, so a pass
+for HEAD's own tree covers it whatever is uncommitted, such as a lockfile a commit hook rewrote. With
+uncommitted implementation changes only that pass counts, and the gate never runs the suite.
 
 A message or note that only mentions `git commit` (in quotes or a heredoc) isn't gated, and neither is
 `--dry-run`. The gate checks the repo the command acts on: a leading `cd`, `git -C`, or the shell's
