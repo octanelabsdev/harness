@@ -763,6 +763,40 @@ setup_review_repo; handback_rec "$R" "Done, nothing to report."
 [ ! -e "$R/.claude/.review/current.json" ] && ok "a handback with no review in it records nothing" || no "non-review handback was recorded"
 rm -rf "$R"
 
+# ---- status line ----
+echo "statusline:"
+SL="$HOOKS/../tools/statusline.sh"
+sl() { jq -nc --arg d "$1" '{workspace:{project_dir:$d},cwd:$d}' | bash "$SL"; }
+setup_review_repo; touch "$R/.claude/.verification-warn"
+OUT="$(sl "$R")"
+grep -q "verification warns" <<< "$OUT" && grep -q "review: none yet" <<< "$OUT" && ok "the status line shows warn mode and that no review is recorded" || no "statusline: $OUT"
+rec "$R" '{"verdict":"pass","findings":[]}'
+OUT="$(sl "$R")"; grep -q "review: passed" <<< "$OUT" && ok "after a recorded passing review it shows passed" || no "statusline pass: $OUT"
+printf 'x = 2\n' > "$R/lib/foo.rb"
+OUT="$(sl "$R")"; grep -q "review: stale" <<< "$OUT" && ok "an edit after the review shows it stale" || no "statusline stale: $OUT"
+rm -rf "$R"
+NR="$(mktemp -d "${TMPDIR:-/tmp}/harness-slnone.XXXXXX")"
+OUT="$(sl "$NR")"; grep -q "not set up here" <<< "$OUT" && ok "outside a harness repo the status line says it isn't set up" || no "statusline outside: $OUT"
+rm -rf "$NR"
+
+SS="$HOOKS/../tools/statusline_setup.sh"
+SR="$(mkrepo '{"components":{"verification_gate":true}}')"; SC="$(mktemp -d "${TMPDIR:-/tmp}/harness-slcfg.XXXXXX")"
+ss() { CLAUDE_CONFIG_DIR="$SC" CLAUDE_PROJECT_DIR="$SR" bash "$SS" "$1"; }
+ss --check > /dev/null; rc=$?
+[ "$rc" = 0 ] && ok "setup --check finds no status line in a fresh repo" || no "setup --check: rc=$rc"
+ss --apply > /dev/null
+jq -e '.statusLine.type == "command"' "$SR/.claude/settings.local.json" > /dev/null && [ -x "$SC/harness/statusline.sh" ] &&
+  git -C "$SR" check-ignore -q .claude/settings.local.json && ok "setup --apply writes the status line to settings.local.json and keeps that file out of git" || no "setup --apply: $(cat "$SR/.claude/settings.local.json" 2>&1)"
+mkdir -p "$SC/plugins"; jq -n --arg p "$(cd "$HOOKS/.." && pwd)" '{plugins:{"harness@harness":[{scope:"user",installPath:$p}]}}' > "$SC/plugins/installed_plugins.json"
+OUT="$(jq -nc --arg d "$SR" '{workspace:{project_dir:$d}}' | CLAUDE_CONFIG_DIR="$SC" bash "$SC/harness/statusline.sh")"
+grep -q "^harness .* verification blocks" <<< "$OUT" && ok "the setup wrapper finds the installed harness and prints its status line" || no "wrapper: $OUT"
+ss --apply > /dev/null; rc=$?
+[ "$rc" = 1 ] && ok "a second --apply leaves the existing status line alone" || no "second apply: rc=$rc"
+rm -f "$SR/.claude/settings.local.json"; printf '{"statusLine":{"type":"command","command":"mine"}}' > "$SC/settings.json"
+ss --apply > /dev/null; rc=$?
+[ "$rc" = 1 ] && [ ! -e "$SR/.claude/settings.local.json" ] && ok "an engineer's own status line in user settings is never replaced" || no "replaced user statusline: rc=$rc"
+rm -rf "$SR" "$SC"
+
 R="$(mkrepo '{"components":{"verification_gate":true},"stack":{"impl_dirs":["lib"],"test_command":"true"}}')"; : > "$R/lib/foo.rb"
 rec "$R" '{"verdict":"pass","findings":[]}'
 [ ! -e "$R/.claude/.review/current.json" ] && ok "with review_gate off the hook records nothing" || no "recorded with review_gate off"

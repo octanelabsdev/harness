@@ -30,6 +30,22 @@ and whether it **blocks** or only **warns**, and your BYO agent count. Its whole
 *reality* rather than what the model remembers. You see it as a system message at session start, and
 the model gets the same text as context. Shown unless `components.session_banner` is `false`.
 
+### Status line (`tools/statusline.sh`) — optional, per engineer
+One line under the prompt, updated after each reply, for example
+`harness 0.2.39 · verification warns, commit warns, review warns, pipeline warns · review: none yet`.
+It shows the harness version, the same gate modes as the banner, and the blind-review state of the
+current change: `none yet`, `passed`, `changes requested`, `stale, re-review` (edited since the
+review) or `not valid`. The review state comes from `review_verify.sh`, the check the gates use.
+
+`/harness:init` offers it when no status line is set anywhere (user, project, local or managed
+settings). A plugin can't set a status line itself, and a higher-level one replaces a lower one whole,
+so the harness never replaces one you have. On yes, `tools/statusline_setup.sh --apply` writes it to
+`.claude/settings.local.json`, which is personal and not committed (the script adds it to
+`.git/info/exclude` when nothing ignores it yet). The command is a small wrapper in your config folder
+(`~/.claude/harness/statusline.sh`) that finds the installed harness for the repo, so it keeps working
+after a plugin update. Run `statusline_setup.sh --check` to see where a status line is already set.
+To remove it, delete the `statusLine` key from `.claude/settings.local.json`.
+
 ### Skill nudge (`skill_nudge`) — SessionStart hook
 Skills are **listed, not auto-applied**: at session start Claude Code registers them (availability),
 but a skill's instructions only take effect once it's invoked (activation). Without a prompt the
