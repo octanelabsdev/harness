@@ -66,7 +66,7 @@ if { [ "$size_files" -gt 10 ] || [ "$size_lines" -gt 400 ]; } \
    && [ "$(cat "$split_marker" 2>/dev/null || true)" != "$split_base" ]; then
   split_files_word=files; [ "$size_files" = 1 ] && split_files_word=file
   split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than 10 files or 400 lines). A change this size is hard to review well.
-Before the review, stop and ask the engineer. Propose a concrete split: which files go in each PR, in what order, each part able to ship on its own. Then ask: split as proposed, or continue as one change? Start the review only after they answer."
+Before the review, stop and ask the engineer. Propose a concrete division of the work into parts: which files go in each part, in what order, each part able to stand on its own. For each part, say whether it belongs in its own PR or as its own commit in one PR, and why. Separate commits are often enough; propose separate PRs only when a part could ship or be reviewed on its own. Then ask: split as proposed, or continue as one change? Start the review only after they answer."
 fi
 
 # Layer 0 — run the canonical test_command and BLOCK on failure (deterministic, unfakeable).

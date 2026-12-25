@@ -82,8 +82,8 @@ is safe to block on. It also **advises** (never blocks) when a UI/impl change (p
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
 `stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
 10 files or 400 lines against the last commit, new files included), the turn goes back to the agent
-once (**LARGE CHANGE**): before the review, it proposes a concrete split (which files go in each PR, in
-what order) and asks you to split as proposed or continue as one change. It asks once per base commit,
+once (**LARGE CHANGE**): before the review, it proposes a concrete division of the work (which files go in each
+part, in what order, and whether each part is its own PR or its own commit in one PR) and asks you to split as proposed or continue as one change. It asks once per base commit,
 after the tests pass, and in warn mode too, because it is a question and not a guard. Answering ends it. Inert unless `components.verification_gate` is `true`. A git
 repo with no `harness.json` runs it **warn-only** from the detected stack preset (see
 [configuration.md](configuration.md#no-config-the-implicit-profile)).
