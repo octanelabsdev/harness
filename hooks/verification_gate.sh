@@ -3,7 +3,7 @@
 #
 # When a turn ends with implementation code changed (per the stack profile's impl_dirs), it RUNS the
 # project's canonical test_command and BLOCKS if it fails — a red test is a fact, not a judgment, so
-# it is safe to block on. It also reminds (advisory) when a UI/impl change shipped without an
+# it is safe to block on. A tree with a recorded pass isn't run again. It also reminds (advisory) when a UI/impl change shipped without an
 # operator-journey test, and tells the user once per base when the change is big enough to split.
 # Inert unless components.verification_gate is true in .claude/harness.json; a git repo with no harness.json runs it warn-only from the detected stack preset.
 #
@@ -94,6 +94,8 @@ if [ -n "$test_cmd" ] || [ "$raw_cmd" = auto ]; then
   tree="$(harness_worktree_tree "$repo" || true)"
   if [ -z "$test_cmd" ]; then
     trc=6   # "auto" with no resolver for this stack must not skip the tests silently
+  elif [ -n "$tree" ] && harness_has_pass "$repo" "$tree" "$test_cmd"; then
+    :   # this exact tree already passed; a rerun would only hold the turn open
   else
     log_copy="$(mktemp "${TMPDIR:-/tmp}/harness-gate-log.XXXXXX" 2>/dev/null || true)"
     test_out="$(bash "$HERE/../tools/run_tests.sh" --timeout "$test_timeout_sec" --wait "$lock_wait_sec" --log-copy "${log_copy:-/dev/null}" -- "$(harness_wrap_ruby "$repo" "$test_cmd")" 2>&1)" || trc=$?
@@ -102,7 +104,7 @@ if [ -n "$test_cmd" ] || [ "$raw_cmd" = auto ]; then
     # A green run that executed no tests is a misconfigured command, not a pass. Judge the whole log:
     # test_out is only its last 200 lines, which can drop a real summary and keep an empty one.
     [ "$trc" = 0 ] && harness_ran_zero_tests "${full_out:-$test_out}" && trc=5
-    [ "$trc" = 0 ] && harness_record_pass "$repo" "$tree" "$test_cmd"
+    if [ "$trc" = 0 ]; then harness_record_run "$repo" "$tree" "$test_cmd" || true; fi
   fi
   if [ "$trc" != 0 ]; then
     case "$trc" in
