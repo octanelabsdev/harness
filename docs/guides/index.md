@@ -8,6 +8,9 @@ doesn't match the size of the change gets skipped, and a skipped gate teaches ev
 | A typo, a copy change, a config tweak, a one-line fix | **Small fix** | [A small fix](small-fix.md) |
 | One feature or bug you could describe in a paragraph, done in a day or two | **Story** | [A story](story.md) |
 
+In either lane you can write the code yourself and have the agent guide: see
+[You lead, agent guides](../you-lead.md).
+
 Bigger than one story? Split it into stories, one per piece you could ship on its own.
 
 ## The tools, and when they come into play

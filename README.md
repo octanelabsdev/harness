@@ -12,6 +12,17 @@ git clone https://github.com/octanelabsdev/harness ~/harness
 
 That's it. Restart Claude Code in your project and the harness is live.
 
+## You lead, or the agent builds
+
+For each part of the work, you choose who writes the code. When you lead, you write it in your editor and
+the agent guides. Your files are locked to the agent until you hand something over:
+
+- **Hand over a job:** start a message with **"you take"** ("you take the tests"), or pick **"You take it"**
+  when the agent offers.
+- **Take the files back:** send any message.
+
+Full guide: [You lead, agent guides](https://harness.octanelabs.dev/you-lead/).
+
 ---
 
 ## Why this exists
@@ -60,8 +71,8 @@ The harness ships **zero agents**. Bring your own — or use an example bundle l
   `/harness:agents` (bring your stack's agent bundle into `.claude/agents/`), `/harness:status`
   (inventory of what's loaded/configured), `/harness:doctor` (health check — exits non-zero on a gap),
   and `/harness:update` (check for / move to a newer release tag).
-- **Skills** (`skills/`) — `guardrails` (9 playbooks: CODE, DEBUG, VERIFY, TRAPS, RUNTIME,
-  MECHANISM, PRECEDENT, SCOPE, SECURITY), `story-writer`, `product-manager`, `bookshelf`, `blind-review`,
+- **Skills** (`skills/`) — `guardrails` (10 playbooks: CODE, DEBUG, VERIFY, TRAPS, RUNTIME,
+  MECHANISM, PRECEDENT, SCOPE, SECURITY, GUIDE), `story-writer`, `product-manager`, `bookshelf`, `blind-review`,
   `operator-tests`, `rca`, `voice`. Model-invoked, stack-agnostic — skills
   are **listed, not auto-applied** (availability ≠ activation), so the `skill_nudge` hook prompts the
   model to invoke the matching one on its own trigger instead of waiting for a `/command`.

@@ -136,6 +136,11 @@ harness_over_review_limit() { # harness_over_review_limit <files> <lines>
   [ "$1" -gt "$HARNESS_REVIEW_MAX_FILES" ] || [ "$2" -gt "$HARNESS_REVIEW_MAX_LINES" ]
 }
 
+# The session's marker files: `.lead` while the engineer leads, `.lead-open` during a handover.
+harness_session_mark() { # harness_session_mark <session id> -> path prefix
+  printf '%s/harness-guardrails-gate/%s-' "${TMPDIR:-/tmp}" "$(printf '%s' "$1" | tr -cd 'A-Za-z0-9_-')"
+}
+
 # Green test runs, recorded per working-tree hash so a gate can tell a tested tree from an untested
 # one. The record lives in the git common dir, shared by every worktree and never committed.
 harness_pass_file() { # harness_pass_file <repo>

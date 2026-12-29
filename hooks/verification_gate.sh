@@ -30,6 +30,9 @@ INPUT="$(cat)"
 
 component_on verification_gate || exit 0   # inert unless enabled for this project
 
+# While the engineer leads, a turn often ends on their half-written code. The commit gate still checks it.
+[ -e "$(harness_session_mark "$(printf '%s' "$INPUT" | jq -r '.session_id // empty' 2>/dev/null)").lead" ] && exit 0
+
 repo="$(harness_repo)"; cd "$repo" 2>/dev/null || exit 0
 changed="$(git status --porcelain 2>/dev/null || true)"
 [ -z "$changed" ] && exit 0

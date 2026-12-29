@@ -42,6 +42,7 @@ theme:
 
 nav:
   - Home: index.md
+  - You lead, agent guides: you-lead.md
   - Getting started:
       - Install: install.md
       - Concepts & architecture: concepts.md

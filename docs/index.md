@@ -5,6 +5,23 @@ teammate — enforcement hooks, guardrail playbooks, and a product-management de
 works for *any* stack because it's driven by a small per-project config. You **bring your own agents**;
 the harness supplies the mechanism.
 
+## You lead, or the agent builds
+
+For each part of the work, you choose who writes the code. When you lead, you write it in your editor and the
+agent guides. **Your files are locked to the agent until you hand something over:**
+
+> **You:** you take the tests for the password limit
+>
+> **Agent:** *writes them and runs them* Added 3 tests. One fails: your limit resets on every request. The
+> files are yours again. **Next:** look at line 14.
+
+- **Hand over a job:** start a message with **"you take"**, or pick **"You take it"** when the agent offers.
+- **Take the files back:** send any message.
+
+[How the handover works →](you-lead.md){ .md-button .md-button--primary }
+
+## Install
+
 ```sh
 git clone https://github.com/octanelabsdev/harness ~/harness
 ~/harness/install.sh /path/to/your/project      # interactive: pick your stack + components
@@ -23,7 +40,8 @@ a standard:
 - a **verification gate** that won't let a turn end claiming success without evidence,
 - a **commit gate** that won't let a commit, push or PR through without a green test run on that tree,
 - a **pipeline gate** that keeps feature work flowing through a Definition-of-Ready story,
-- a **guardrails gate** that holds the first edit until the guardrails checklists are loaded,
+- a **guardrails gate** that holds the first edit until the guardrails checklists are loaded and you have
+  answered the plan, and keeps the agent out of your files while you lead,
 - **guardrails** — short checklists the model reads at the exact moment a known mistake is about to happen,
 - a **PM pipeline** (story-writer → DoR gate → product-manager) so work is ready before it's built,
 - skills for the rest of the job: operator tests, a blind review, a post-feature RCA, a reference
