@@ -97,17 +97,43 @@ path_under() {  # path_under <rel-path> <key>
   return 1
 }
 
-# Size of the work in flight, measured like the review measures it: the tree against HEAD, new files
-# included, .claude left out. Binary files count as files but add no lines.
+# Tests and generated files don't count toward the size of a change: in clean-room run 9 half of a
+# sensible part was tests. Goes by name, because a repo's test_dir can hold product code too.
+harness_size_exempt() { # harness_size_exempt <rel-path>
+  case "$1" in
+    test/*|tests/*|spec/*|__tests__/*|e2e/*|*/test/*|*/tests/*|*/spec/*|*/__tests__/*|*/e2e/*) return 0 ;;
+    db/schema.rb|*/db/schema.rb|db/structure.sql|*/db/structure.sql) return 0 ;;
+  esac
+  case "${1##*/}" in
+    test_*.*|*_test.*|*_spec.*|*.test.*|*.spec.*) return 0 ;;
+    *.lock|bun.lockb|package-lock.json|pnpm-lock.yaml|go.sum) return 0 ;;
+  esac
+  return 1
+}
+
+# Size of the work in flight: the tree against HEAD, new files included, .claude, tests and generated
+# files left out. Binary files count as files but add no lines.
 harness_diff_size() { # harness_diff_size <repo> -> "<files> <lines>"
-  local files lines f n
-  read -r files lines < <(git -C "$1" diff --numstat HEAD -- . ':(exclude).claude' 2>/dev/null \
-    | awk '{ f++; if ($1 != "-") l += $1 + $2 } END { print f + 0, l + 0 }')
+  local files=0 lines=0 added removed f n
+  while IFS=$'\t' read -r -d '' added removed f; do
+    [ -n "$f" ] || { IFS= read -r -d '' f; IFS= read -r -d '' f; }   # a rename: old path, then new
+    harness_size_exempt "$f" && continue
+    files=$((files + 1))
+    [ "$added" = - ] || lines=$((lines + added + removed))
+  done < <(git -C "$1" diff --numstat -z HEAD -- . ':(exclude).claude' 2>/dev/null)
   while IFS= read -r -d '' f; do
+    harness_size_exempt "$f" && continue
     files=$((files + 1))
     n="$(wc -l < "$1/$f" 2>/dev/null || echo 0)"; lines=$((lines + n))
   done < <(git -C "$1" ls-files -z --others --exclude-standard -- . ':(exclude).claude' 2>/dev/null)
   printf '%s %s\n' "$files" "$lines"
+}
+
+# Past this size a change is hard to review well.
+HARNESS_REVIEW_MAX_FILES=20
+HARNESS_REVIEW_MAX_LINES=400
+harness_over_review_limit() { # harness_over_review_limit <files> <lines>
+  [ "$1" -gt "$HARNESS_REVIEW_MAX_FILES" ] || [ "$2" -gt "$HARNESS_REVIEW_MAX_LINES" ]
 }
 
 # Green test runs, recorded per working-tree hash so a gate can tell a tested tree from an untested
@@ -237,4 +263,33 @@ harness_test_masked() { # harness_test_masked <command> <runner>
   rest="$(harness_test_core "$1")"; rest="${rest#"$2"}"
   rest="$(printf '%s' "$rest" | sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")"
   [[ "$rest" == *'|'* || "$rest" == *';'* ]]
+}
+
+harness_unquote() { local s="$1"; case "$s" in \"*\"|\'*\') s="${s:1:${#s}-2}" ;; esac; printf '%s' "$s"; }
+harness_expand_home() {
+  local s; s=$(harness_unquote "$1")
+  case "$s" in "~"|"~/"*) s="$HOME${s:1}" ;; esac
+  s="${s//\$\{HOME\}/$HOME}"; printf '%s' "${s//\$HOME/$HOME}"
+}
+
+# The repo the command acts on: a leading `cd <dir>`, else `git -C <dir>`, else the shell's cwd.
+harness_command_dir() { # harness_command_dir <command> <cwd>
+  local cwd="$2" d="" cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
+  local gc_re='git[[:space:]]+-C[[:space:]]+("[^"]*"|[^[:space:];&|]+)'
+  if [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(harness_expand_home "${BASH_REMATCH[1]}"); fi
+  case "$d" in "") printf '%s' "$cwd" ;; /*) printf '%s' "$d" ;; *) printf '%s' "$cwd/$d" ;; esac
+}
+
+# commit, push (git push or gh pr create), or nothing. Heredoc bodies and quoted strings are dropped
+# first, so a commit message or a note that mentions `git push` doesn't count.
+harness_ship_kind() { # harness_ship_kind <command>
+  local s git_re='(^|[;&|(]|[[:space:]])git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+'
+  s=$(printf '%s\n' "$1" | awk -v q="'" '
+    d != "" { line = $0; sub(/^\t+/, "", line); if (line == d) d = ""; next }
+    { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); gsub("^<<-?[ \t]*[\"" q "]?", "", d) } }' |
+    sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
+  [[ "$s" == *--dry-run* ]] && return 0
+  if printf '%s' "$s" | grep -qE "${git_re}commit([[:space:]]|$)"; then echo commit
+  elif printf '%s' "$s" | grep -qE "${git_re}push([[:space:]]|$)|(^|[;&|(]|[[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"; then echo push
+  fi
 }

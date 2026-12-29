@@ -81,7 +81,7 @@ When a turn ends with implementation code changed (per `impl_dirs`), it **runs t
 is safe to block on. It also **advises** (never blocks) when a UI/impl change (per `ui_dirs`) shipped
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
 `stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
-10 files or 400 lines against the last commit, new files included), the turn goes back to the agent
+20 files or 400 lines against the last commit, new files included, tests and generated files not), the turn goes back to the agent
 once (**LARGE CHANGE**): before the review, it proposes a concrete split (which files go in each PR, in
 what order) and asks you to split as proposed or continue as one change. It asks once per base commit,
 after the tests pass, and in warn mode too, because it is a question and not a guard. Answering ends it. Inert unless `components.verification_gate` is `true`. A git
@@ -302,6 +302,55 @@ the repo: `~`, `$HOME`, `$TMPDIR`, variables set earlier in the same command, an
 are resolved. Anything else (`sed -i`, `cp`, an unset variable, a relative path with no `cd`, a
 heredoc fed to anything but `cat` or `tee`) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.
+
+**Plan first: the engineer decides what gets built.** Once the skill is loaded, the first change to
+implementation code (`impl_dirs`) is **denied** until the engineer has answered. The first shell command
+that adds a dependency or generates code (`bundle add`, `npm install <package>`, `rails generate`,
+`manage.py startapp`) counts as that change too; installing what the project already lists doesn't. The
+agent shows a short plan and asks with AskUserQuestion:
+
+1. the choices the request leaves open (values, wording, behavior, dependencies, how data is stored, and
+   every limit by its number), each with a recommendation
+2. anything it would add that was not asked for, including what a harness checklist recommends
+3. the parts, in order, with the files in each listed and counted; a part is one working piece, with its
+   tests, that a person can review and try
+
+If you type your own answer to any of these instead of picking an option, the build still waits: the agent
+works out what your answer means for the plan and shows you before it builds. In clean-room run 9 the
+engineer turned down both options for an encryption key, and the agent designed and built a third unseen.
+
+Retrying doesn't get past the stop. Picking offered options, approving a plan in plan mode, or replying in
+chat after the refusal does, and one answer lasts the session. A chat reply always clears it, whatever it
+says, because the gate can't tell a yes from a no in free text. Reports from subagents and background
+tasks don't count. A small fix gets one question; edits outside `impl_dirs` get none. The gate can tell
+that you answered, not whether the plan was good.
+
+**Size stop: 20 files or 400 lines.** A write that takes the uncommitted work past 20 files or 400 lines
+(new files included; tests, lockfiles, Rails schema dumps and `.claude/` not) is **denied** until the engineer has answered: finish the
+piece in progress and stop there for review and commit, or continue as one change. The limit is there to
+stop one-shot builds and PRs too big to review, so the agent recommends finishing the piece and never
+cutting a working one in two. Tests are recognized by the usual names and folders (`test/`, `spec/`,
+`*_test.*`, `*.spec.*` and similar), and writing one is never held for size. The count starts again at each commit, and your
+answer lasts until then. Each git worktree is measured on its own. Changes with no implementation files,
+and conflict resolution during a merge or rebase, aren't held. The [verification
+gate](#verification-gate-verification_gate-stop-hook) uses the same limit at the end of a turn and
+doesn't ask again about a change you already answered for.
+
+**Commit stop: no commit of code you haven't been told about.** A `git commit` is **denied** when an
+uncommitted file in `impl_dirs` changed after you last answered a question or typed a message. A yes to
+"fix these two bugs and commit" covers the fixes, not the commit: the agent makes them, shows you the
+result, and asks again. A command that edits files and commits in one step (`sed -i ... && git commit`) is
+denied too. Changes only to tests or docs, and conflict resolution during a merge or rebase, aren't held.
+Any message you type counts, so the stop guarantees you had a chance to speak after the last change, not
+that you said yes to the commit. It works whether or not the skill is loaded.
+
+All three stops also hold subagents, which are told to hand back to the main agent, because only it can ask.
+In headless runs (`claude -p`, the SDK) nobody can answer, so each stop refuses once, tells the agent to
+write its choices in the report, and lets the retry through. Stopping between two parts that you approved
+together is an instruction, not something the gate checks. Why: in clean-room runs 3
+to 6 the agent picked limits, timeouts and dependencies itself and reported them afterwards. In run 6 it
+wrote 30 files in 90 seconds before its first question, and the size question came after all of them.
+In run 7 one answer approved two fixes and their commit, so they were committed before anyone saw them.
 
 **The first shell rewrite of a repo file is refused once.** After the skill is loaded, the main
 agent's first Bash command that rewrites a repo file's contents (`sed -i`, `perl -i`, a script that

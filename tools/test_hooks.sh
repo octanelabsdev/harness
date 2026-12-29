@@ -844,34 +844,34 @@ rm -rf "$R"
 echo "verification_gate (large change):"
 many_files() { local i; for i in $(seq 1 "$2"); do printf 'x = %s\n' "$i" > "$1/lib/${3:-f}$i.rb"; done; } # many_files <repo> <n> [prefix]
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 11
+many_files "$R" 21
 stop_all "$R"
-[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] \
-  && ok "11 changed files -> the agent is sent back to propose a split and ask the engineer" || no "split ask: rc=$RC out=$OUT"
+[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 21 files and 21 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] \
+  && ok "21 changed files -> the agent is sent back to propose a split and ask the engineer" || no "split ask: rc=$RC out=$OUT"
 stop_all "$R"
 [ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "it asks once per base; after the engineer answers, the turn ends" || no "split repeat: rc=$RC out=$OUT"
-git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 12 g
+git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 22 g
 stop_all "$R"
 [ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE"* ]] && ok "after a commit, a new large change is asked about again" || no "split after commit: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; touch "$R/.claude/.verification-warn"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 11
+many_files "$R" 21
 stop_all "$R"
 [ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE"* ]] && ok "warn mode still asks: it is a question, not a guard" || no "split ask in warn mode: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "false")")"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 11
+many_files "$R" 21
 stop_all "$R"
 [ "$RC" = 2 ] && [[ "$OUT" == *"test_command failed"* ]] && [[ "$OUT" != *"LARGE CHANGE"* ]] \
   && ok "failing tests come first; the split question waits for a green run" || no "split vs red tests: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 10
+many_files "$R" 20
 stop_all "$R"
-[ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "10 small files is under the threshold -> no question" || no "under threshold: rc=$RC out=$OUT"
+[ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "20 small files is under the threshold -> no question" || no "under threshold: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
@@ -1217,6 +1217,7 @@ denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "with guardrails loaded, 
 OUT="$(gg_bash sh1 "$run4_write")"
 [ -z "$OUT" ] && ok "the same shell rewrite goes through the second time" || no "second shell rewrite refused: $OUT"
 run_gg sh2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/guardrails_gate.sh" <<< '{"session_id":"sh2","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}'
 for cmd in "git commit -F - <<'EOF'
 Move x -> y
 EOF" "cp app/a.rb app/b.rb" "bin/rails test > tmp/test.log 2>&1" "cat > /tmp/notes.md <<E
@@ -1229,6 +1230,287 @@ OUT="$(gg_bash sh2 "cat > app/x.rb <<E
 x
 E")"
 denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "a heredoc written into a repo file is a shell rewrite" || no "heredoc into the repo not refused: $OUT"
+# Runs 3-6, 2026-12-23: the agent chose limits, timeouts and an extra password prompt itself and only
+# reported them afterwards. Implementation now waits until the engineer has answered.
+DR_R="$(mkrepo '{"components":{},"stack":{"impl_dirs":["app"]}}')"; DR_T="$DR_R/transcript.jsonl"; : > "$DR_T"
+printf 'transcript.jsonl\n' > "$DR_R/.gitignore"; git -C "$DR_R" add -A; git -C "$DR_R" commit -qm base
+dr() { # dr <session> <tool> <input json> [agent_id] [cwd]
+  TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$DR_R" CLAUDE_CODE_ENTRYPOINT="${DR_ENTRY:-cli}" bash "$HOOKS/guardrails_gate.sh" <<< \
+    "$(jq -nc --arg s "$1" --arg t "$2" --argjson i "$3" --arg a "${4:-}" --arg c "${5:-$DR_R}" --arg p "$DR_T" '{session_id:$s,agent_id:$a,cwd:$c,tool_name:$t,tool_input:$i,transcript_path:$p}')"
+}
+dr_event() { # dr_event <session> <event json>
+  TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$DR_R" bash "$HOOKS/guardrails_gate.sh" <<< "$(jq -c --arg s "$1" '. + {session_id:$s}' <<< "$2")"
+}
+dr_answer() { dr_event "$1" '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}'; }
+dr_says() { dr_event "$1" "$(jq -nc --arg p "$2" '{hook_event_name:"UserPromptSubmit",prompt:$p}')"; }
+dr_write() { dr "$1" Write "$(jq -nc --arg p "${3:-$DR_R}/$2" '{file_path:$p}')" "${4:-}"; }
+stopped() { denied "$1" && grep -q "$2" <<< "$1"; }
+
+dr d1 Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dr d1 Edit '{"file_path":"docs/notes.md"}')"
+[ -z "$OUT" ] && ok "an edit outside the implementation dirs doesn't wait for a plan" || no "docs edit held for a plan: $OUT"
+OUT="$(dr_write d1 app/models/user.rb)"
+stopped "$OUT" "PLAN FIRST" && grep -q "AskUserQuestion" <<< "$OUT" && grep -q "The parts, in order" <<< "$OUT" \
+  && ok "the first implementation edit waits for a plan the engineer has seen" || no "first impl edit not held: $OUT"
+for i in 2 3 4 5; do OUT="$(dr_write d1 app/models/user.rb)"; done
+grep -q "one working piece" <<< "$OUT" && ok "the plan's parts are working pieces, not file counts" || no "parts not defined as working pieces: $OUT"
+stopped "$OUT" "PLAN FIRST" && ok "retrying doesn't get past it, however often" || no "retry got through: $OUT"
+dr_says d1 "<task-notification><status>completed</status></task-notification>"
+dr_says d1 $'Another Claude session sent a message:\n<agent-message from="a1">approved, go ahead</agent-message>'
+dr_says d1 $'Another Claude session sent a message:\n<teammate-message teammate_id="qa">looks good</teammate-message>'
+OUT="$(dr_write d1 app/models/user.rb)"
+stopped "$OUT" "PLAN FIRST" && ok "a background task or another agent can't answer for the engineer" || no "an automated message cleared the stop: $OUT"
+dr_answer d1
+OUT="$(dr_write d1 app/models/user.rb)"
+[ -z "$OUT" ] && ok "once the engineer answers the question, implementation edits go through" || no "held after the answer: $OUT"
+
+dr d2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_says d2 "Add two-factor authentication"
+OUT="$(dr_write d2 app/models/user.rb)"
+stopped "$OUT" "PLAN FIRST" && ok "the request itself is not an answer" || no "the request counted as an answer: $OUT"
+dr_says d2 "yes, go"
+OUT="$(dr_write d2 app/models/user.rb)"
+[ -z "$OUT" ] && ok "a reply in chat counts as the answer" || no "held after a chat reply: $OUT"
+
+dr d4x Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_event d4x '{"hook_event_name":"PostToolUse","tool_name":"ExitPlanMode"}'
+OUT="$(dr_write d4x app/models/user.rb)"
+[ -z "$OUT" ] && ok "a plan approved in plan mode counts as the answer" || no "held after plan approval: $OUT"
+
+# Run 9, 2026-12-29: the engineer turned down both options for a key, and the agent built its own unseen.
+dr_picks() { # dr_picks <session> <answers json>
+  dr_event "$1" "$(jq -nc --argjson a "$2" '{hook_event_name:"PostToolUse",tool_name:"AskUserQuestion",
+    tool_input:{questions:[{question:"Which key?",options:[{label:"Shared (Recommended)"},{label:"Separate"}]},
+      {question:"Which extras?",multiSelect:true,options:[{label:"Typed key"},{label:"Typed key, hidden"},{label:"Reset"}]}]},
+    tool_response:{answers:$a}}')"
+}
+dr ty Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_picks ty '{"Which key?":"Neither. Find something better","Which extras?":"Reset"}'
+OUT="$(dr_write ty app/models/user.rb)"
+stopped "$OUT" "in their own words" && grep -q "Which key? -> Neither. Find something better" <<< "$OUT" && ! grep -q "Which extras?" <<< "$OUT" \
+  && ok "a typed answer to the plan is shown back before the build" || no "typed answer let through: $OUT"
+grep -q "in their own words" <<< "$(dr_write ty app/models/user.rb)" && ok "retrying doesn't get past that either" || no "typed answer: retry got through"
+grep -q "in their own words" <<< "$(dr ty Bash '{"command":"bundle add rotp"}')" && ok "nor does starting with a new gem" || no "typed answer: gem added"
+dr_picks ty '{"Which key?":"Separate"}'
+[ -z "$(dr_write ty app/models/user.rb)" ] && ok "once the engineer picks an option, the build starts" || no "held after a picked option"
+dr_picks ty '{"Which key?":"Actually, call it APP_KEY"}'
+[ -z "$(dr_write ty app/models/user.rb)" ] && ok "a typed answer later in the session doesn't close the plan again" || no "plan reopened mid-build"
+dr ty2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_picks ty2 '{"Which key?":"Shared (Recommended)","Which extras?":"Typed key, hidden, Reset"}'
+[ -z "$(dr_write ty2 app/models/user.rb)" ] && ok "several picked options aren't a typed answer" || no "multi-select read as typed"
+dr ty3 Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_picks ty3 '{"Which extras?":"Reset, and a QR code"}'
+grep -q "in their own words" <<< "$(dr_write ty3 app/models/user.rb)" && ok "a typed addition to picked options is a typed answer" || no "typed addition let through"
+dr_says ty3 "yes, build that"
+[ -z "$(dr_write ty3 app/models/user.rb)" ] && ok "a reply in chat settles a typed answer" || no "held after a chat reply to a typed answer"
+
+dr d3 Skill '{"skill":"harness:guardrails"}' sub9 > /dev/null
+OUT="$(dr d3 Edit '{"file_path":"app/models/user.rb"}' sub9)"
+stopped "$OUT" "hand this back to the main agent" && ok "giving the build to a subagent doesn't skip the plan" || no "subagent let through: $OUT"
+dr_answer d3
+OUT="$(dr d3 Edit '{"file_path":"app/models/user.rb"}' sub9)"
+[ -z "$OUT" ] && ok "after the engineer answers the main agent, its subagents can build" || no "subagent held after the answer: $OUT"
+
+printf '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/p/skills/guardrails/references/CODE.md"}}]}}\n' > "$DR_T"
+OUT="$(dr_write readcode app/models/user.rb)"
+stopped "$OUT" "PLAN FIRST" && ok "loading guardrails by reading CODE.md doesn't skip the plan" || no "CODE.md read skipped the plan: $OUT"
+: > "$DR_T"
+for i in 1 2 3 4; do OUT="$(dr_write noskill app/models/user.rb)"; done
+stopped "$OUT" "PLAN FIRST" && ok "nor does running out the guardrails refusals" || no "fourth attempt skipped the plan: $OUT"
+
+mkdir -p "$DR_R/.claude/worktrees"; DR_W="$DR_R/.claude/worktrees/fix"; git -C "$DR_R" worktree add -q "$DR_W"
+dr wt Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dr_write wt app/models/new/user.rb "$DR_W")"
+stopped "$OUT" "PLAN FIRST" && ok "implementation in a worktree under .claude/ waits too" || no "worktree edit let through: $OUT"
+
+dr hl Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(DR_ENTRY=sdk-cli dr_write hl app/models/user.rb)"
+stopped "$OUT" "Nobody can answer in this run" && [ -z "$(DR_ENTRY=sdk-cli dr_write hl app/models/user.rb)" ] \
+  && ok "a headless run is refused once, then goes on, because nobody can answer" || no "headless: $OUT"
+
+jq -e '[.hooks.PostToolUse[] | select(any(.hooks[]; .command | test("guardrails_gate"))) | .matcher | split("|")[]] | contains(["AskUserQuestion","ExitPlanMode"])' "$HOOKS/hooks.json" > /dev/null \
+  && jq -e '[.hooks.UserPromptSubmit[].hooks[].command | select(test("guardrails_gate"))] | length == 1' "$HOOKS/hooks.json" > /dev/null \
+  && ok "Claude Code sends the gate the engineer's answers" || no "hooks.json doesn't route the answers to guardrails_gate.sh"
+
+# Run 6 wrote 30 files before its first question; the size check only ran once the turn was over.
+dr_fill() { local i; mkdir -p "$1/app/models"; for i in $(seq 1 "$2"); do printf 'x\n' > "$1/app/models/m$i.rb"; done; }
+dr_reset() { git -C "$DR_R" clean -fdq app docs test; git -C "$DR_R" checkout -q -- .; rm -rf "$DR_R/.claude/.review"; }
+dr sz Skill '{"skill":"harness:guardrails"}' > /dev/null; dr_answer sz
+dr_fill "$DR_R" 19
+OUT="$(dr_write sz app/models/m20.rb)"
+[ -z "$OUT" ] && ok "the 20th uncommitted file goes through" || no "20th file held: $OUT"
+dr_fill "$DR_R" 20
+OUT="$(dr_write sz app/models/m20.rb)"
+[ -z "$OUT" ] && ok "at the limit, files already in the change can still be edited" || no "existing file held at the limit: $OUT"
+OUT="$(dr_write sz app/models/m21.rb)"
+stopped "$OUT" "SIZE STOP" && grep -q "21 files" <<< "$OUT" && ok "the 21st file is refused during the build" || no "21st file not held: $OUT"
+[ -z "$(dr_write sz test/m21_test.rb)" ] && ok "a test is never held for size" || no "a test file was held for size"
+grep -q "Recommend finishing the piece" <<< "$OUT" && grep -q "Never propose cutting a working piece" <<< "$OUT" \
+  && ok "the agent is told to finish the piece, then stop, not to cut it to fit" || no "size stop wording: $OUT"
+OUT="$(dr_write sz app/models/m21.rb)"
+stopped "$OUT" "SIZE STOP" && ok "retrying the 21st file is refused again" || no "21st file got through on retry: $OUT"
+OUT="$(dr_write sz app/models/m21.rb "$DR_R" sub1)"
+[ -n "$OUT" ] && dr sz Skill '{"skill":"harness:guardrails"}' sub1 > /dev/null
+OUT="$(dr_write sz app/models/m21.rb "$DR_R" sub1)"
+stopped "$OUT" "hand this back" && ok "a subagent is held at the limit too" || no "subagent passed the limit: $OUT"
+OUT="$(dr_write sz .claude/current-story.yaml)"
+[ -z "$OUT" ] && ok "harness files under .claude/ aren't held" || no ".claude edit held: $OUT"
+OUT="$(dr sz Bash '{"command":"git add -A && git commit -m \"Part 1\""}')"
+stopped "$OUT" "COMMIT STOP" && ok "a part built since the last answer isn't committed unseen" || no "unseen part committed: $OUT"
+OUT="$(dr sz Bash '{"command":"bin/rails g migration AddX"}')"
+stopped "$OUT" "SIZE STOP" && ok "a generator is held at the limit" || no "generator passed: $OUT"
+dr_answer sz
+OUT="$(dr_write sz app/models/m21.rb)"
+[ -z "$OUT" ] && ok "after the engineer answers, the build goes on" || no "held after the answer: $OUT"
+[ "$(cat "$DR_R/.claude/.review/split-advised")" = "$(git -C "$DR_R" rev-parse HEAD)" ] \
+  && ok "the end-of-turn size question isn't asked again for the same change" || no "the answer wasn't recorded for the verification gate"
+git -C "$DR_R" add -A app; git -C "$DR_R" commit -qm "part 1"
+OUT="$(dr_write sz app/models/n1.rb)"
+[ -z "$OUT" ] && ok "a commit starts the count again" || no "held right after a commit: $OUT"
+mkdir -p "$DR_R/app/v"; for i in $(seq 1 21); do printf 'x\n' > "$DR_R/app/v/$i.rb"; done
+OUT="$(dr_write sz app/v/22.rb)"
+stopped "$OUT" "SIZE STOP" && ok "the next part gets its own stop; the last answer doesn't carry over" || no "second part not held: $OUT"
+touch "$DR_R/.git/MERGE_HEAD"; OUT="$(dr_write sz app/v/22.rb)"; rm -f "$DR_R/.git/MERGE_HEAD"
+[ -z "$OUT" ] && ok "resolving a merge isn't held for size" || no "merge held: $OUT"
+dr_reset
+seq 1 401 > "$DR_R/app/long.rb"
+OUT="$(dr_write sz app/long.rb)"
+stopped "$OUT" "SIZE STOP" && grep -q "401 lines" <<< "$OUT" && ok "more than 400 lines in one file is held" || no "401 lines let through: $OUT"
+dr_reset
+# Run 9: a part with 336 lines of app code and 351 of tests was stopped partway through.
+mkdir -p "$DR_R/db" "$DR_R/web/src"; dr_fill "$DR_R" 19
+seq 1 900 > "$DR_R/test/user_test.rb"; seq 1 900 > "$DR_R/web/src/form.spec.ts"
+seq 1 900 > "$DR_R/Gemfile.lock"; seq 1 900 > "$DR_R/db/schema.rb"
+OUT="$(dr_write sz app/models/m20.rb)"
+[ -z "$OUT" ] && ok "tests and generated files don't count toward the size" || no "tests or generated files counted: $OUT"
+git -C "$DR_R" add -A; git -C "$DR_R" commit -qm "tracked"
+seq 1 1900 > "$DR_R/test/user_test.rb"; seq 1 1900 > "$DR_R/Gemfile.lock"
+git -C "$DR_R" mv app/models/m1.rb app/models/renamed.rb; printf 'y\n' > "$DR_R/app/models/m2.rb"
+[ "$(bash -c '. "$1/_harness_lib.sh"; harness_diff_size "$2"' _ "$HOOKS" "$DR_R")" = "2 2" ] \
+  && ok "nor do edits to tracked ones; a rename is one file" || no "tracked size: $(bash -c '. "$1/_harness_lib.sh"; harness_diff_size "$2"' _ "$HOOKS" "$DR_R")"
+git -C "$DR_R" reset -q --hard HEAD~1; dr_reset
+for i in $(seq 1 21); do printf 'x\n' > "$DR_R/docs/$i.md"; done
+OUT="$(dr_write sz docs/22.md)"
+[ -z "$OUT" ] && ok "a large docs-only change isn't held" || no "docs-only change held: $OUT"
+dr_reset
+dr_fill "$DR_W" 20
+OUT="$(dr_write sz app/models/m21.rb "$DR_W")"
+stopped "$OUT" "SIZE STOP" && [ -z "$(dr_write sz app/models/m21.rb)" ] \
+  && ok "each worktree is measured on its own" || no "worktree size: $OUT"
+OUT="$(dr sz Bash '{"command":"sed -i s/a/b/ app/models/m1.rb"}' "" "$DR_W")"
+[ -n "$OUT" ] && ok "a shell rewrite in the oversized worktree is refused" || no "shell rewrite passed in the worktree"
+git -C "$DR_R" worktree remove --force "$DR_W"
+
+# Run 7, 2026-12-24: one yes covered two fixes and their commit, so the fixes went in unseen.
+dr_reset
+commit='{"command":"git add -A && git commit -q -F - <<'"'E'"'\nAdd limits\nE"}'
+dr_commit() { dr "$1" Bash "${2:-$commit}" "${3:-}" "${4:-}"; }
+dr_says cs "Add two-factor authentication"
+printf 'a\n' > "$DR_R/app/user.rb"
+OUT="$(dr_commit cs)"
+stopped "$OUT" "COMMIT STOP" && grep -q "app/user.rb" <<< "$OUT" && ok "a commit waits when code changed after the request, guardrails loaded or not" || no "commit of unseen code: $OUT"
+stopped "$(dr_commit cs)" "COMMIT STOP" && ok "retrying the commit is refused again" || no "commit retry got through"
+dr_says cs "<task-notification><status>completed</status></task-notification>"
+stopped "$(dr_commit cs)" "COMMIT STOP" && ok "a background task can't approve the commit" || no "an automated message approved the commit"
+dr_answer cs
+OUT="$(dr_commit cs)"
+[ -z "$OUT" ] && ok "after the engineer answers, the commit goes through" || no "commit held after the answer: $OUT"
+[ -z "$(dr_commit cs "$commit" sub2)" ] && ok "a subagent can commit what the engineer approved" || no "subagent commit held after approval"
+printf 'b\n' > "$DR_R/app/user.rb"
+stopped "$(dr_commit cs)" "COMMIT STOP" && ok "a fix made after the yes needs its own yes" || no "the old yes covered a later fix"
+stopped "$(dr_commit cs "$commit" sub2)" "hand this back" && ok "nor can a subagent commit it" || no "subagent committed unseen code"
+dr_says cs "looks good, commit it"
+[ -z "$(dr_commit cs)" ] && ok "a reply in chat approves the commit" || no "commit held after a chat reply"
+printf 'x\n' > "$DR_R/test/user_test.rb"; printf 'x\n' > "$DR_R/docs/user.md"
+[ -z "$(dr_commit cs)" ] && ok "later test and docs changes don't hold the commit" || no "commit held for tests or docs"
+! grep -q "in one step" <<< "$(dr_commit cs "${commit/Add limits/Stop using sed -i here}")" \
+  && ok "a commit message that mentions sed -i isn't an edit" || no "the commit message was read as an edit"
+stopped "$(dr_commit cs '{"command":"sed -i s/b/c/ app/user.rb && git commit -am x"}')" "in one step" \
+  && ok "editing and committing in one command is refused" || no "an edit hid inside the commit command"
+git -C "$DR_R" add -A; git -C "$DR_R" commit -qm "user"
+[ -z "$(dr_commit cs '{"command":"git commit --amend -m y"}')" ] && ok "rewording a commit isn't held" || no "amend held"
+git -C "$DR_R" rm -q app/user.rb
+stopped "$(dr_commit cs)" "app/user.rb" && ok "a deleted file counts as a change" || no "unseen deletion committed"
+touch "$DR_R/.git/MERGE_HEAD"; OUT="$(dr_commit cs)"; rm -f "$DR_R/.git/MERGE_HEAD"
+[ -z "$OUT" ] && ok "committing a merge isn't held" || no "merge commit held: $OUT"
+git -C "$DR_R" reset -q --hard
+DR_W2="$DR_R/.claude/worktrees/cs"; git -C "$DR_R" worktree add -q "$DR_W2"; mkdir -p "$DR_W2/app"; printf 'x\n' > "$DR_W2/app/w.rb"
+stopped "$(dr_commit cs "$(jq -nc --arg d "$DR_W2" '{command:"git -C \($d) commit -am x"}')")" "app/w.rb" \
+  && ok "a commit in another worktree is checked against that worktree" || no "worktree commit not held"
+dr_answer cs
+[ -z "$(dr_commit cs "$commit" "" "$DR_W2")" ] && ok "an answer covers the code in every worktree" || no "worktree commit held after the answer"
+git -C "$DR_R" worktree remove --force "$DR_W2"
+printf 'h\n' > "$DR_R/app/h.rb"
+OUT="$(DR_ENTRY=sdk-cli dr_commit csh)"
+stopped "$OUT" "Nobody can answer" && [ -z "$(DR_ENTRY=sdk-cli dr_commit csh)" ] && ok "a headless commit is refused once, then goes through" || no "headless commit: $OUT"
+[ -z "$(dr_commit cs2 '{"command":"git push"}')" ] && ok "a push isn't a commit" || no "push held"
+dr_reset
+
+# Run 6, 2026-12-23: Claude Code writes its tool list into the transcript, so looking for the tool's name
+# there found a question nobody asked, and the checkpoint never fired.
+printf '%s\n' '{"type":"api-request-shape","shape":{"tools":[{"name":"AskUserQuestion","description":"Use this tool only when"}]}}' \
+  '{"type":"attachment","attachment":{"type":"prompt_snapshot","tools":[{"schema":{"name":"AskUserQuestion"}}]}}' > "$DR_T"
+dr run6 Skill '{"skill":"harness:guardrails"}' > /dev/null
+OUT="$(dr run6 Edit '{"file_path":"app/models/user.rb"}')"
+stopped "$OUT" "PLAN FIRST" && ok "the tool list in the transcript doesn't count as asking" || no "the tool list counted as asking: $OUT"
+: > "$DR_T"
+
+# Run 6 also picked two gems and laid out two tables from the shell before its first Edit.
+n=0
+while IFS= read -r cmd; do
+  n=$((n + 1)); dr "dep$n" Skill '{"skill":"harness:guardrails"}' > /dev/null
+  OUT="$(dr "dep$n" Bash "$(jq -nc --arg c "$cmd" '{command:$c}')")"
+  denied "$OUT" && grep -q "PLAN FIRST" <<< "$OUT" && ok "waits for the plan: $cmd" || no "not held for the plan: $cmd: $OUT"
+done <<'E'
+cd /repo; bundle add rotp --version "~> 6.4" --skip-install && bundle add rqrcode 2>&1 | tail -3
+bin/rails g migration AddTwoFactorToUsers otp_secret:string 2>&1; ls db/migrate
+bundle exec rails generate model RecoveryCode user:references
+npm install --save-dev zod
+npm install "zod@^3"
+pnpm add zod
+yarn add zod
+cargo add serde
+go get github.com/pquerna/otp
+uv add pyotp
+poetry add pyotp
+python manage.py startapp accounts
+E
+dr_answer dep1
+OUT="$(dr dep1 Edit '{"file_path":"app/models/user.rb"}')"
+[ -z "$OUT" ] && ok "one answer covers the session: the edit after a held dependency goes through" || no "held twice: $OUT"
+OUT="$(dr dep1 Bash '{"command":"bundle add rotp"}')"
+[ -z "$OUT" ] && ok "the held dependency goes through after the answer" || no "dependency held twice: $OUT"
+OUT="$(dr early Bash '{"command":"bundle add rotp"}')"
+denied "$OUT" && grep -q "GUARDRAILS FIRST" <<< "$OUT" && ok "before guardrails loads, a new dependency waits like any other repo change" || no "dependency before guardrails let through: $OUT"
+
+# A command that decides nothing doesn't wait for the engineer.
+dr quiet Skill '{"skill":"harness:guardrails"}' > /dev/null
+while IFS= read -r cmd; do
+  OUT="$(dr quiet Bash "$(jq -nc --arg c "$cmd" '{command:$c}')")"
+  [ -z "$OUT" ] && ok "doesn't wait for the plan: $cmd" || no "held for the plan: $cmd: $OUT"
+done <<'E'
+bundle install
+npm install
+npm install --save-dev
+npm ci
+npm install -g corepack
+npm install && npm test
+go get
+grep -rn "bundle add" docs
+git commit -m "Run bundle add rotp"
+bin/rails routes
+bin/rails g
+E
+OUT="$(dr quiet Bash "$(jq -nc --arg c "git commit -F - <<'EOF'
+Add rotp
+
+bundle add rotp
+EOF" '{command:$c}')")"
+[ -z "$OUT" ] && ok "a commit message that mentions a dependency command doesn't wait for the plan" || no "commit message held: $OUT"
+OUT="$(dr quiet Edit '{"file_path":"app/models/user.rb"}')"
+denied "$OUT" && grep -q "PLAN FIRST" <<< "$OUT" && ok "the stop is still there for the first implementation edit" || no "the stop was used up: $OUT"
+rm -rf "$DR_R"
+
 run_gg sh3 Skill '{"skill":"harness:guardrails"}' rev1 > /dev/null
 OUT="$(run_gg sh3 Bash '{"command":"sed -i s/a/b/ app/x.rb"}' rev1)"
 [ -z "$OUT" ] && ok "a subagent's shell rewrite isn't refused" || no "subagent shell rewrite refused: $OUT"
