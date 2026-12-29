@@ -88,6 +88,9 @@ after the tests pass, and in warn mode too, because it is a question and not a g
 repo with no `harness.json` runs it **warn-only** from the detected stack preset (see
 [configuration.md](configuration.md#no-config-the-implicit-profile)).
 
+A tree that already has a recorded pass (see the [commit gate](#commit-gate-commit_gate-pretooluse-hook))
+isn't tested again, so ending a turn right after a green run is quick. Any edit means a new run.
+
 A `test_command` failure **blocks by default**. Rolling out gradually? `touch .claude/.verification-warn`
 to downgrade to warn-only (the failure is surfaced but doesn't block). A Stop hook's `exit 2` prevents
 the stop and continues so Claude addresses the gap.
@@ -157,23 +160,35 @@ the stamp beside the reviewer's transcript, in Claude Code's own folder, where t
 reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
 Any other subagent's message is ignored.
 
-### Commit gate (`commit_gate`) — PreToolUse/PostToolUse hook
+### Commit gate (`commit_gate`) — PreToolUse hook
 `git commit`, `git push` and `gh pr create` need a green `test_command` run on the exact tree being
 shipped. A pass is recorded against a hash of the working tree (untracked files included, ignored
 files and `.claude/` left out), so it covers that content only. Any edit afterwards needs a new run;
 writing a review or a marker under `.claude/` doesn't.
 
-A pass is recorded three ways:
+**The gate never runs the suite itself.** A hook shows nothing while it works, so a suite inside it looks
+like a hang. With no pass for the tree, the gate refuses at once. The agent runs `test_command` in the
+background, tells the engineer where the log is, and retries when it exits 0. The engineer can watch
+the run or stop it.
 
-- **The agent runs `test_command` as a command of its own and it exits 0.** A leading `cd`,
-  `caffeinate`/`time`, `tools/run_tests.sh … --` and trailing redirects are fine (`bin/ci > $TMPDIR/ci.log 2>&1`).
-  A pipe or `; echo "EXIT=$?"` hides the exit code, so those runs are denied (below). Background and
-  interrupted runs don't count.
+A pass is recorded two ways:
+
+- **The agent runs `test_command` as a command of its own and it exits 0**, in the foreground or the
+  background. A leading `cd`, `mise exec --`, `caffeinate`/`time`, `tools/run_tests.sh … --` and trailing
+  redirects are fine (`bin/ci > $TMPDIR/ci.log 2>&1`). Keep the log outside the repo: a new file in it
+  changes the tree. A pipe or `; echo "EXIT=$?"` hides the exit code, so those runs are denied (below).
 - **The verification gate's green run at Stop.** A commit right after a green Stop doesn't rerun the
-  suite. The Stop gate itself still runs the suite every time.
-- **The gate runs it.** With no pass for the tree, the gate runs `test_command` itself, through
-  `tools/run_tests.sh` with the same timeout and lock settings as the verification gate. It allows on
-  green and records the pass. On red it denies and shows the last 40 lines of output.
+  suite, and a Stop on a tree that already passed doesn't either.
+
+`tools/run_tests.sh` records the pass, for the tree the run started on. Some green runs don't count:
+
+- One that was stopped, or whose summaries all report 0 tests.
+- One where a file in `impl_dirs`, `test_dir` or `operator_test_dir` changed while it ran, as an edit
+  during a background run would. The run says so in its output.
+
+A suite that rewrites only a lockfile or a schema dump (`bun.lock`, `db/schema.rb`) also covers the tree
+it leaves behind, so the commit doesn't need a second run. When the repo has a `.ruby-version` and mise
+has that Ruby, the run uses it, as at Stop.
 
 An agent's test run (including a background run) is rewritten to go through `tools/run_tests.sh`,
 with the configured `test_timeout_sec` and `test_lock_wait_sec`. A test run is `test_command` or a
@@ -196,23 +211,23 @@ long suite, then read the log. With `.claude/.verification-warn` this is a warni
 
 In auto mode, Claude Code refuses to rule on a call whose input a hook changed and asks the agent to
 send it again. The agent then sends the rewritten command itself. That costs one extra round trip,
-and the gate counts the resent run like the original: green on this tree means the commit doesn't
-rerun the suite.
+and the resent run counts like the original.
 
 Only commits and pushes that touch the implementation surface (`impl_dirs`) are gated. A commit counts
 when the working tree has implementation changes. A push or PR counts when HEAD differs from its
 upstream (or `origin/HEAD`, `origin/main`, `origin/master`) in `impl_dirs`. A push ships HEAD, so a pass
 for HEAD's own tree covers it whatever is uncommitted, such as a lockfile a commit hook rewrote. With
-uncommitted implementation changes only that pass counts, and the gate never runs the suite.
+uncommitted implementation changes only that pass counts.
 
 A message or note that only mentions `git commit` (in quotes or a heredoc) isn't gated, and neither is
 `--dry-run`. The gate checks the repo the command acts on: a leading `cd`, `git -C`, or the shell's
 current directory.
 
 With `components.review_gate` on, the blind review must also cover the tree being shipped:
-`tools/review_verify.sh` has to pass, as at Stop. This is checked before the suite, so a missing,
-stale or changes-requested review denies without a test run. A review stamped with its `base` stays
-fresh through the commit and the push, and any edit after it makes it stale.
+`tools/review_verify.sh` has to pass, as at Stop. This is checked before the test run, so a missing,
+stale or changes-requested review is the first thing the agent hears about. A review stamped with its
+`base` stays fresh through the commit and the push, and any edit after it makes it stale. For a push, a
+review that covers HEAD counts whatever is uncommitted (`review_verify.sh --head`).
 
 **A commit that adds a secret is denied**, whatever files it touches, whether or not there is a
 `test_command`, and with `verification_gate` off. Only `components.commit_gate: false` turns it off. The gate scans the lines the commit adds, plus untracked files that aren't ignored
@@ -240,11 +255,10 @@ the scanner's own ignore file (`config/brakeman.ignore`, `config/bundler-audit.y
 the engineer reviews it in the diff.
 
 **On** whenever `verification_gate` is on; set `components.commit_gate` to `false` to turn it off.
-`.claude/.verification-warn` downgrades it to a warning that never runs the suite. In warn mode every
+`.claude/.verification-warn` downgrades it to a warning. In warn mode every
 failed check is reported together (secrets, scanners, review, test run), so one old scanner finding
 can't hide a missing review. A scanner finding that was there before the change is the engineer's call:
-the agent asks before fixing it. Its PreToolUse
-timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.
+the agent asks before fixing it. Its timeout is 600s, for the security scanners.
 
 ### Pipeline gate (`pipeline_gate`) — PreToolUse and Stop hook
 Before an `Edit`/`Write` to the implementation surface (`impl_dirs`), and again when a turn ends with
@@ -308,7 +322,7 @@ only appears in quotes. A repo adds its own patterns or drops the defaults in `g
 [configuration.md](configuration.md)).
 
 **A red test run fires DEBUG.** `tools/run_tests.sh` records the exit code of every test run the
-[commit gate](#commit-gate-commit_gate-pretooluseposttooluse-hook) routes through it, background and
+[commit gate](#commit-gate-commit_gate-pretooluse-hook) routes through it, background and
 redirected runs included. After a red run (or a timeout), the agent's next tool call carries a
 reminder: read `DEBUG.md`, start from the run's output (the redirect target the agent wrote, else
 `.git/harness-test-run.log`), and don't rerun unchanged. Until `DEBUG.md` is read (Read tool or a

@@ -245,10 +245,16 @@ committed_repo "$(vcfg "$shared")"; : > "$O/runs"
   || no "concurrent stops: expected 0/0 with the suite run, got $(cat "$O/rc.a")/$(cat "$O/rc.b"), $(runs) runs"
 rm -rf "$R"
 
-# A pass always comes from a real run: an unchanged tree re-runs on every stop, nothing is reused.
+# A pass is reused only for the exact tree it ran on; a red run never is.
 committed_repo "$(vcfg "echo run >> $O/runs")"; : > "$O/runs"
 run_stop "$R" false; run_stop "$R" false
-[ "$RC" = 0 ] && [ "$(runs)" = 2 ] && ok "unchanged tree, two stops -> suite runs both times (no reuse)" || no "no reuse: expected 2 runs + exit 0, got $(runs), rc $RC"
+[ "$RC" = 0 ] && [ "$(runs)" = 1 ] && ok "unchanged tree, two stops -> the second reuses the pass" || no "reuse: expected 1 run + exit 0, got $(runs), rc $RC"
+printf 'edited\n' > "$R/lib/foo.rb"; run_stop "$R" false
+[ "$RC" = 0 ] && [ "$(runs)" = 2 ] && ok "an edit after a pass -> the next stop runs the suite again" || no "edit after pass: expected 2 runs + exit 0, got $(runs), rc $RC"
+rm -rf "$R"
+committed_repo "$(vcfg "echo run >> $O/runs; false")"; : > "$O/runs"
+run_stop "$R" false; run_stop "$R" false
+[ "$RC" = 2 ] && [ "$(runs)" = 2 ] && ok "a red run isn't remembered as a pass -> the next stop runs and blocks again" || no "red reuse: expected 2 runs + exit 2, got $(runs), rc $RC"
 rm -rf "$R"
 
 # A lock left by a dead run is cleared, not waited on. (Started now, so only the dead pid can make it stale.)
@@ -1375,10 +1381,14 @@ printf 'v9\n' > "$R/lib/a.rb"; touch -t 202001010000 "$R/lib/a.rb"
 git -C "$R" ls-tree "$(. "$HOOKS/_harness_lib.sh"; harness_worktree_tree "$R")" lib/a.rb | grep -q "$(git -C "$R" hash-object lib/a.rb)" &&
   ok "the tree hash sees a same-size rewrite that git's stat cache would miss" || no "tree hash missed a same-size rewrite (stale stat cache)"
 printf 'v1\n' > "$R/lib/a.rb"; git -C "$R" add lib/a.rb
-run_cg() { # run_cg <event> <command> [tool_use_id] [interrupted] -> hook stdout
+run_cg() { # run_cg <event> <command> [background] -> hook stdout
   TMPDIR="$CG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< \
-    "$(jq -nc --arg e "$1" --arg c "$2" --arg id "${3:-}" --argjson i "${4:-false}" --arg d "$R" \
-      '{hook_event_name:$e,tool_name:"Bash",tool_input:{command:$c},tool_use_id:$id,cwd:$d,tool_response:{interrupted:$i}}')"
+    "$(jq -nc --arg e "$1" --arg c "$2" --argjson b "${3:-false}" --arg d "$R" \
+      '{hook_event_name:$e,tool_name:"Bash",tool_input:{command:$c,run_in_background:$b},cwd:$d}')"
+}
+# The agent's test run as Claude Code would do it: through the gate, then the command the gate rewrote.
+agent_run() { # agent_run <command> [background] -> what the run printed
+  (cd "$R" && bash -c "$(jq -r '.hookSpecificOutput.updatedInput.command // "false"' <<< "$(run_cg PreToolUse "$@")")") < /dev/null 2>&1
 }
 runs() { [ -f "$CG_TMP/runs" ] && wc -l < "$CG_TMP/runs" | tr -d ' ' || echo 0; }
 
@@ -1387,35 +1397,33 @@ OUT="$(run_cg PreToolUse 'git commit -am "docs"')"
 [ -z "$OUT" ] && [ "$(runs)" = 0 ] && ok "a commit with no implementation change isn't gated" || no "docs-only commit gated: $OUT"
 printf 'v2\n' > "$R/lib/a.rb"
 OUT="$(run_cg PreToolUse 'git commit -am "change a"')"
-! denied "$OUT" && grep -q "green" <<< "$OUT" && [ "$(runs)" = 1 ] && ok "with no recorded pass, the gate runs the suite and allows the commit on green" || no "green run: runs=$(runs) out=$OUT"
+denied "$OUT" && grep -q "run_in_background" <<< "$OUT" && [ "$(runs)" = 0 ] && ok "with no recorded pass, the commit is refused at once and the gate runs nothing itself" || no "untested commit: runs=$(runs) out=$OUT"
+agent_run 'bash t.sh' true > /dev/null
 OUT="$(run_cg PreToolUse 'git commit -am "change a"')"
-[ -z "$OUT" ] && [ "$(runs)" = 1 ] && ok "the same tree again doesn't rerun the suite" || no "cached tree reran: runs=$(runs) out=$OUT"
+[ -z "$OUT" ] && [ "$(runs)" = 1 ] && ok "a green background run counts, so the commit goes through on one suite run" || no "background run not counted: runs=$(runs) out=$OUT"
 
-printf 'v3\n' > "$R/lib/a.rb"; : > "$CG_TMP/red"
+printf 'v3\n' > "$R/lib/a.rb"; : > "$CG_TMP/red"; agent_run 'bash t.sh' > /dev/null
 OUT="$(run_cg PreToolUse 'cd '"$R"' && git add lib && git commit -m "v3"')"
-denied "$OUT" && grep -q "test_command failed" <<< "$OUT" && grep -q "1 failures" <<< "$OUT" && ok "a red suite denies the commit and shows the failing output" || no "red suite not denied: $OUT"
+denied "$OUT" && ok "a red suite doesn't open the commit" || no "red suite not denied: $OUT"
 OUT="$(run_cg PreToolUse 'git commit -F - <<EOF
 Fix "git push" docs
 EOF')"
 denied "$OUT" && ok "a commit with its message in a heredoc is still gated" || no "heredoc commit not gated: $OUT"
 
-rm -f "$CG_TMP/red"; before=$(runs)
-run_cg PreToolUse 'caffeinate -i -s bash t.sh > /tmp/ci.log 2>&1' t1 > /dev/null
-run_cg PostToolUse 'caffeinate -i -s bash t.sh > /tmp/ci.log 2>&1' t1 > /dev/null
-OUT="$(run_cg PreToolUse 'git commit -am "v3"')"
-[ -z "$OUT" ] && [ "$(runs)" = "$before" ] && ok "a plain test_command run that exits 0 counts for its tree" || no "plain run not recorded: runs=$(runs) out=$OUT"
-
-printf 'v4\n' > "$R/lib/a.rb"; : > "$CG_TMP/red"
-run_cg PreToolUse 'bash t.sh 2>&1 | tail -3' t2 > /dev/null
-run_cg PostToolUse 'bash t.sh 2>&1 | tail -3' t2 > /dev/null
-run_cg PreToolUse 'bash t.sh; echo "EXIT=$?"' t3 > /dev/null
-run_cg PostToolUse 'bash t.sh; echo "EXIT=$?"' t3 > /dev/null
-run_cg PreToolUse 'bash t.sh' t4 > /dev/null
-run_cg PostToolUse 'bash t.sh' t4 true > /dev/null
-run_cg PreToolUse 'bash t.sh' t5 > /dev/null
-OUT="$(run_cg PreToolUse 'git commit -am "v4"')"
-denied "$OUT" && ok "piped, '; echo', interrupted and failed runs don't count as passes" || no "an untrustworthy run counted: $OUT"
 rm -f "$CG_TMP/red"
+agent_run "time bash t.sh > $CG_TMP/ci.log 2>&1" > /dev/null
+OUT="$(run_cg PreToolUse 'git commit -am "v3"')"
+[ -z "$OUT" ] && grep -q "0 failures" "$CG_TMP/ci.log" && ok "a plain test_command run that exits 0 counts for its tree, redirect and all" || no "plain run not recorded: out=$OUT"
+
+printf 'v4\n' > "$R/lib/a.rb"
+(cd "$R" && bash "$HERE/run_tests.sh" -- 'bash t.sh 2>&1 | tail -3'; bash "$HERE/run_tests.sh" -- 'bash t.sh; echo "EXIT=$?"') > /dev/null 2>&1
+(cd "$R" && bash "$HERE/run_tests.sh" -- "cd $CG_TMP && bash t.sh") > /dev/null 2>&1
+: > "$CG_TMP/red"; agent_run 'bash t.sh' > /dev/null; rm -f "$CG_TMP/red"
+cp "$R/t.sh" "$CG_TMP/t.keep"; printf 'sleep 30\n' > "$R/t.sh"
+(cd "$R" && exec bash "$HERE/run_tests.sh" -- 'bash t.sh') < /dev/null > /dev/null 2>&1 & runner=$!
+sleep 2; kill "$runner"; wait "$runner" 2>/dev/null; cp "$CG_TMP/t.keep" "$R/t.sh"
+OUT="$(run_cg PreToolUse 'git commit -am "v4"')"
+denied "$OUT" && ok "piped, '; echo', failed, stopped and outside-the-repo runs don't count as passes" || no "an untrustworthy run counted: $OUT"
 
 touch "$R/.claude/.verification-warn"; before=$(runs)
 OUT="$(run_cg PreToolUse 'git commit -am "v4"')"
@@ -1429,7 +1437,7 @@ OUT="$(run_cg PreToolUse 'git commit -am "v4"')"
 [ -z "$OUT" ] && ok "off by default when verification_gate is off" || no "gated with verification_gate off: $OUT"
 jq '.components.verification_gate = true' "$R/.claude/harness.json" > "$CG_TMP/h.json" && cp "$CG_TMP/h.json" "$R/.claude/harness.json"
 
-OUT="$(run_cg PreToolUse 'git commit -am "v4"')"; before=$(runs)
+agent_run 'bash t.sh' > /dev/null; before=$(runs)
 git -C "$R" add -A && git -C "$R" commit -qm v4
 OUT="$(run_cg PreToolUse 'git push -u origin feature')"
 [ -z "$OUT" ] && [ "$(runs)" = "$before" ] && ok "a pass recorded before the commit covers the push" || no "push after green commit: runs=$(runs) out=$OUT"
@@ -1458,18 +1466,18 @@ new_cmd="$(jq -r '.hookSpecificOutput.updatedInput.command // empty' <<< "$OUT")
 (cd "$CG_TMP" && bash -c "$new_cmd") && no "rewritten command exited 0 on red" || ok "the rewritten command exits non-zero on red, so it can't be recorded as a pass"
 rm -f "$CG_TMP/red"
 # Auto mode refuses a call a hook rewrote; the agent then sends the rewritten command itself.
-printf 'v7\n' > "$R/lib/a.rb"; before=$(runs)
-OUT="$(run_cg PreToolUse "$new_cmd" r1)"; run_cg PostToolUse "$new_cmd" r1 > /dev/null
+printf 'v7\n' > "$R/lib/a.rb"
+OUT="$(run_cg PreToolUse "$new_cmd")"; (cd "$CG_TMP" && bash -c "$new_cmd") > /dev/null 2>&1
 [ -z "$OUT" ] || no "resent rewrite rewritten again: $OUT"
 OUT="$(run_cg PreToolUse 'git commit -am "v7"')"
-[ -z "$OUT" ] && [ "$(runs)" = "$before" ] && ok "a resent rewritten run counts for its tree, so the commit doesn't rerun the suite" || no "resent rewrite not recorded: runs=$(runs) out=$OUT"
+[ -z "$OUT" ] && ok "a resent rewritten run counts for its tree" || no "resent rewrite not recorded: $OUT"
 printf 'v8\n' > "$R/lib/a.rb"; : > "$CG_TMP/red"; extra="${new_cmd%\')}; true')"
-run_cg PreToolUse "$extra" r3 > /dev/null; run_cg PostToolUse "$extra" r3 > /dev/null
+rc=0; (cd "$CG_TMP" && bash -c "$extra") > /dev/null 2>&1 || rc=$?
 OUT="$(run_cg PreToolUse 'git commit -am "v8"')"
-denied "$OUT" && ok "a rewritten-looking run with an extra step inside doesn't count as a pass" || no "compound rewrite counted: $OUT"
+[ "$rc" = 0 ] && denied "$OUT" && ok "a rewritten-looking run with an extra step inside doesn't count as a pass" || no "compound rewrite counted: $OUT"
 rm -f "$CG_TMP/red"; git -C "$R" checkout -q -- lib/a.rb
 jq '.stack.test_lock_wait_sec = 1' "$R/.claude/harness.json" > "$CG_TMP/h.json" && cp "$CG_TMP/h.json" "$R/.claude/harness.json"
-held_cmd="$(jq -r '.hookSpecificOutput.updatedInput.command' <<< "$(run_cg PreToolUse 'bash t.sh' s2)")"
+held_cmd="$(jq -r '.hookSpecificOutput.updatedInput.command' <<< "$(run_cg PreToolUse 'bash t.sh')")"
 lockdir="$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)/harness-test.lock"
 mkdir "$lockdir" && printf '%s %s 600 %s\n' "$$" "$(date +%s)" "$(hostname)" > "$lockdir/owner"
 before=$(runs); rc=0; (cd "$CG_TMP" && bash -c "$held_cmd") > /dev/null 2>&1 || rc=$?
@@ -1491,15 +1499,32 @@ rm -f "$R/.claude/.verification-warn"
 OUT="$(run_cg PreToolUse 'bash t.sh && git commit -am "x"')"
 [ -z "$(jq -r '.hookSpecificOutput.updatedInput // empty' <<< "$OUT" 2>/dev/null)" ] && ok "a test run chained into a commit is gated as a commit, not rewritten as a test run" || no "commit chained after a test run was rewritten: $OUT"
 jq '.stack.test_runners = ["bash n.sh"]' "$R/.claude/harness.json" > "$CG_TMP/h.json" && cp "$CG_TMP/h.json" "$R/.claude/harness.json"
-OUT="$(run_cg PreToolUse 'bash n.sh test/x > n.log 2>&1' n1)"
-grep -q "run_tests.sh" <<< "$OUT" && [ ! -f "$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)/harness-test-pending/n1" ] && ok "a narrow run of a stack.test_runners command goes through run_tests.sh but never counts as a pass" || no "narrow runner run: $OUT"
+printf 'echo "1 runs, 0 failures"\n' > "$R/n.sh"; printf 'v9\n' > "$R/lib/a.rb"
+OUT="$(run_cg PreToolUse 'bash n.sh test/x > /dev/null 2>&1')"; agent_run 'bash n.sh test/x > /dev/null 2>&1' > /dev/null
+grep -q "run_tests.sh" <<< "$OUT" && denied "$(run_cg PreToolUse 'git commit -am "v9"')" && ok "a narrow run of a stack.test_runners command goes through run_tests.sh but never counts as a pass" || no "narrow runner run: $OUT"
 OUT="$(run_cg PreToolUse 'bash n.sh-watch')"
 [ -z "$OUT" ] && ok "a runner matches whole words only" || no "runner prefix matched a longer word: $OUT"
+rm -f "$R/n.sh"
 jq 'del(.stack.test_runners)' "$R/.claude/harness.json" > "$CG_TMP/h.json" && cp "$CG_TMP/h.json" "$R/.claude/harness.json"
-OUT="$(TMPDIR="$CG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< \
-  "$(jq -nc --arg d "$R" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_use_id:"bg1",cwd:$d,tool_input:{command:"bash t.sh",run_in_background:true}}')")"
-common_dir="$(git -C "$R" rev-parse --path-format=absolute --git-common-dir)"
-grep -q "run_tests.sh" <<< "$OUT" && [ ! -f "$common_dir/harness-test-pending/bg1" ] && ok "a background run is serialized but never recorded as a pass" || no "background run: $OUT"
+
+# What a run may count for when the tree moves underneath it, as it can in the background.
+slow_suite() { printf '%s\necho "3 runs, 0 failures"\n' "$1" > "$R/t.sh"; }
+slow_suite "printf 'edited\n' > lib/a.rb"; printf 'v10\n' > "$R/lib/a.rb"
+note="$(agent_run 'bash t.sh')"; OUT="$(run_cg PreToolUse 'git commit -am "v10"')"
+denied "$OUT" && grep -q "changed while the suite ran" <<< "$note" && ok "a run whose code changed underneath it doesn't count, and says so" || no "edited-under run counted: note=$note out=$OUT"
+printf 'v10\n' > "$R/lib/a.rb"; OUT="$(run_cg PreToolUse 'git commit -am "v10"')"
+denied "$OUT" && ok "nor does it count for the tree it started on" || no "edited-under run counted for its first tree: $OUT"
+slow_suite "printf 'written by the suite\n' > bun.lock"; printf 'v11\n' > "$R/lib/a.rb"
+agent_run 'bash t.sh' > /dev/null; OUT="$(run_cg PreToolUse 'git commit -am "v11"')"
+[ -z "$OUT" ] && ok "a suite that rewrites a lockfile doesn't need a second run before the commit" || no "suite-written lockfile forced a rerun: $OUT"
+rm -f "$R/bun.lock"; slow_suite "printf 'x\n' > config.yml"; printf 'v12\n' > "$R/lib/a.rb"
+agent_run 'bash t.sh' > /dev/null; OUT="$(run_cg PreToolUse 'git commit -am "v12"')"
+denied "$OUT" && ok "a config file that changed during the run isn't covered by it" || no "changed config counted: $OUT"
+rm -f "$R/config.yml"
+printf 'echo "0 runs, 0 failures"\n' > "$R/t.sh"
+agent_run "bash t.sh > $CG_TMP/zero.log 2>&1" > /dev/null; OUT="$(run_cg PreToolUse 'git commit -am "v12"')"
+denied "$OUT" && ok "a run of 0 tests doesn't count, even with its output redirected" || no "0-test run counted: $OUT"
+git -C "$R" checkout -q -- t.sh lib/a.rb
 
 # A red run is recorded however it was started, with the command the agent wrote (its redirect included).
 red_run() { # red_run <repo> <command> [background bool] -> runs the gate's rewrite; echoes the recorded result
@@ -1536,8 +1561,7 @@ for c in 'echo "git commit -am x"' 'git commit --dry-run -a' 'git log --oneline 
   [ -z "$OUT" ] && ok "not a commit or push: $c" || no "gated a non-ship command: $c"
 done
 cg_pre="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | test("commit_gate")) | .timeout][0] // empty' "$HOOKS/hooks.json")"
-cg_post="$(jq -r '[.hooks.PostToolUse[] | select(.matcher == "Bash") | .hooks[].command | select(test("commit_gate"))] | length' "$HOOKS/hooks.json")"
-[ "$cg_pre" = 1800 ] && [ "$cg_post" = 1 ] && ok "hooks.json routes Bash Pre/PostToolUse to the gate, with room to run the suite" || no "commit_gate routing: pre timeout=$cg_pre post=$cg_post"
+[ "$cg_pre" = 600 ] && ok "hooks.json routes Bash PreToolUse to the gate, with room for the security scanners" || no "commit_gate routing: pre timeout=$cg_pre"
 rm -rf "$R" "$CG_TMP"
 
 # ---- commit_gate: a commit that adds a secret is refused, with or without gitleaks ----
@@ -1608,6 +1632,7 @@ OUT="$(run_sc "$RR" 'git add -A && git commit -m x')"
 denied "$OUT" && grep -q "bin/brakeman" <<< "$OUT" && grep -q "SQL injection" <<< "$OUT" && ! called bundler-audit &&
   ok "rails: a brakeman warning on an app change refuses the commit and shows the finding" || no "brakeman deny: $OUT"
 rm -f "$SC_TMP/fail-brakeman"
+(cd "$RR" && bash "$HERE/run_tests.sh" -- true) > /dev/null 2>&1
 OUT="$(run_sc "$RR" 'git add -A && git commit -m x')"
 ! denied "$OUT" && called brakeman && ok "rails: a clean brakeman run lets the commit through" || no "clean brakeman: $(cat "$SC_TMP/calls") $OUT"
 rm "$RR/app/x.rb"; printf 'gems v2\n' > "$RR/Gemfile.lock"; : > "$SC_TMP/fail-bundler-audit"
@@ -1677,7 +1702,7 @@ run_stop "$R" false
 OUT="$(ho_cg 'git commit -am "foo"')"
 [ "$RC" = 0 ] && [ -z "$OUT" ] && [ "$(ho_runs)" = 1 ] && ok "a green Stop run is recorded, so the commit right after doesn't rerun the suite" || no "Stop pass not carried to the commit: rc=$RC runs=$(ho_runs) out=$OUT"
 run_stop "$R" false
-[ "$(ho_runs)" = 2 ] && ok "the Stop gate itself still runs the suite every time" || no "Stop gate reused a pass: runs=$(ho_runs)"
+[ "$(ho_runs)" = 1 ] && ok "nor does the next Stop on the same tree" || no "Stop gate reran a passed tree: runs=$(ho_runs)"
 
 jq '.components.review_gate = true' "$R/.claude/harness.json" > "$HO_TMP/h.json" && cp "$HO_TMP/h.json" "$R/.claude/harness.json"
 mkdir -p "$R/.claude/.review"; before=$(ho_runs)
@@ -1693,6 +1718,21 @@ denied "$OUT" && grep -q "blind review" <<< "$OUT" && ok "an edit after the revi
 touch "$R/.claude/.verification-warn"
 OUT="$(ho_cg 'git commit -am "foo"')"
 ! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn makes a missing review advisory too" || no "warn mode review: $OUT"
+rm -f "$R/.claude/.verification-warn"
+
+# A push ships HEAD: a review of HEAD holds whatever is uncommitted, and no longer.
+printf 'lock v1\n' > "$R/bun.lock"; printf 'x = 3\n' > "$R/lib/foo.rb"; printf 'y = 1\n' > "$R/lib/new.rb"
+SHA="$(cd "$R" && bash "$VER" --emit-sha)"; BASE="$(git -C "$R" rev-parse HEAD)"
+write_art "$R" "{\"base\":\"$BASE\",\"diff_sha\":\"$SHA\",\"verdict\":\"pass\",\"findings\":[]}"
+run_stop "$R" false; git -C "$R" add -A; git -C "$R" commit -qm "reviewed work"; git -C "$R" update-ref refs/remotes/origin/main "$BASE"
+printf 'lock v2\n' > "$R/bun.lock"
+OUT="$(ho_cg 'git push')"
+[ -z "$OUT" ] && ok "a lockfile changed after the commit doesn't make a passing review stale for the push" || no "push needed a new review: $OUT"
+printf 'x = 4\n' > "$R/lib/foo.rb"; OUT="$(ho_cg 'git commit -am "more"')"
+denied "$OUT" && grep -q "blind review" <<< "$OUT" && ok "a commit still needs a review of the working tree" || no "commit accepted a review of HEAD: $OUT"
+git -C "$R" commit -qam "unreviewed"
+OUT="$(ho_cg 'git push')"
+denied "$OUT" && grep -q "blind review" <<< "$OUT" && ok "a push whose HEAD has unreviewed work is denied" || no "unreviewed push allowed: $OUT"
 rm -rf "$R" "$HO_TMP"
 
 # ---- implicit profile: a git repo with no harness.json ----
@@ -1718,11 +1758,12 @@ printf 'v2\n' > "$R/src/a.js"; : > "$IP_TMP/red"
 OUT="$(ip_cg 'git commit -am "v2"')"
 denied "$OUT" && grep -q "npm test" <<< "$OUT" && ok "with no harness.json, the commit gate enforces with the detected stack's test command" || no "implicit commit gate didn't deny a red suite: $OUT"
 rm -f "$IP_TMP/red"
+(cd "$R" && PATH="$IP_TMP/bin:$PATH" bash -c "$(jq -r '.hookSpecificOutput.updatedInput.command' <<< "$(ip_cg 'npm test')")") > /dev/null 2>&1
 OUT="$(ip_cg 'git commit -am "v2"')"
-! denied "$OUT" && grep -q "green" <<< "$OUT" && ok "and allows the commit once the suite is green" || no "implicit commit gate on green: $OUT"
+[ -z "$OUT" ] && ok "and allows the commit once the suite is green" || no "implicit commit gate on green: $OUT"
 [ ! -e "$R/.claude/harness.json" ] && [ -z "$(git -C "$R" status --porcelain -- .claude)" ] && ok "the implicit profile writes nothing into the repo" || no "implicit profile wrote into the repo"
 
-: > "$IP_TMP/red"
+: > "$IP_TMP/red"; printf 'v3\n' > "$R/src/a.js"
 OUT="$(PATH="$IP_TMP/bin:$PATH" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/verification_gate.sh" <<< '{"stop_hook_active":false}' 2>&1 1>/dev/null)"; RC=$?
 [ "$RC" = 0 ] && grep -q "test_command failed" <<< "$OUT" && grep -q "warn-only" <<< "$OUT" && ok "with no harness.json, a red suite at Stop warns instead of blocking" || no "implicit Stop gate: rc=$RC out=$OUT"
 rm -f "$IP_TMP/red"

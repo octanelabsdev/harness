@@ -107,7 +107,7 @@ inert.
   artifact** for the current diff — produced by the `blind-review` skill, checked by
   `tools/review_verify.sh`; same `.claude/.verification-warn` downgrade. `commit_gate` follows
   `verification_gate` unless set explicitly. It gates `git commit`, `git push` and `gh pr create` on a
-  green `test_command` run for the tree being shipped, and runs the suite itself when there isn't one.
+  green `test_command` run for the tree being shipped, and refuses at once when there isn't one.
   It uses the same `.claude/.verification-warn` downgrade. (The `harness_bootstrap` hook
   has no toggle — it only acts when there's no config yet; see [components.md](components.md).)
 - **`guardrails_gate.prod_commands`** / **`guardrails_gate.prod_defaults`** (optional) — a Bash

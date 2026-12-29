@@ -152,7 +152,42 @@ harness_has_pass() { # harness_has_pass <repo> <tree> <test_command>
 
 harness_record_pass() { # harness_record_pass <repo> <tree> <test_command>
   local f; f="$(harness_pass_file "$1")" || return 0
-  [ -n "$2" ] && printf '%s\t%s\n' "$2" "$3" >> "$f" 2>/dev/null
+  [ -n "$2" ] && ! harness_has_pass "$1" "$2" "$3" && printf '%s\t%s\n' "$2" "$3" >> "$f" 2>/dev/null
+  return 0
+}
+
+# test_command and nothing else: a leading cd, `mise exec --`, caffeinate/time and trailing redirects are
+# fine. Anything more could change what ran or hide its exit code.
+harness_plain_test_run() { # harness_plain_test_run <command> <test_command>
+  local c
+  c=$(printf '%s' "$1" | sed -E \
+    -e 's/^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)[[:space:]]*//' \
+    -e 's/^(caffeinate([[:space:]]+-[a-zA-Z]+)*|time)[[:space:]]+//' \
+    -e 's/^mise[[:space:]]+(exec|x)([[:space:]]+[^[:space:];&|<>-][^[:space:];&|<>]*)*[[:space:]]+--[[:space:]]+//' \
+    -e 's/([[:space:]]+[0-9&]?>>?[[:space:]]*&?[^[:space:];&|<>]+)+[[:space:]]*$//' \
+    -e 's/[[:space:]]+$//')
+  [ -n "$2" ] && [ "$c" = "$2" ]
+}
+
+# Record a green run for the tree it started on. The agent can edit while a background run is going, so a
+# run whose code or tests changed underneath it proves nothing (exit 1). A suite that only rewrote a
+# lockfile or a schema dump also covers the tree it left behind, or the next commit would need a second run.
+harness_record_run() { # harness_record_run <repo> <tree before> <test_command>
+  local after f d only_generated=1
+  after="$(harness_worktree_tree "$1")" || return 0
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    path_under "$f" impl_dirs && return 1
+    for d in "$(hcfg '.stack.test_dir' '')" "$(hcfg '.stack.operator_test_dir' '')"; do
+      [ -n "$d" ] && [[ "$f" == "$d"/* ]] && return 1
+    done
+    case "$f" in
+      *.lock|*.lockb|*package-lock.json|*pnpm-lock.yaml|*go.sum|db/schema.rb|db/structure.sql) ;;
+      *) only_generated=0 ;;
+    esac
+  done < <(git -C "$1" diff --name-only --no-renames "$2" "$after" 2>/dev/null)
+  harness_record_pass "$1" "$2" "$3"
+  [ "$only_generated" = 1 ] && harness_record_pass "$1" "$after" "$3"
   return 0
 }
 

@@ -9,6 +9,8 @@
 #     rather than running alongside it;
 #   - kills the suite and everything it spawned when it exceeds --timeout.
 # It always runs the suite: a result is never reused, so a pass always comes from a real run.
+# A green run of the repo's own test_command, foreground or background, is recorded as a pass for the tree
+# it ran on. The commit gate reads that record.
 #
 # Exit: 0 green · 1 red · 2 usage/config error · 3 busy (lock wait exceeded, NOT run) · 4 timed out.
 # Every run that started records "<exit code>\t<epoch>\t<command>" in the git dir's harness-test-result.
@@ -141,8 +143,30 @@ done
 owned="$$ $(date +%s) $timeout_sec $host"
 printf '%s\n' "$owned" > "$lock/owner"
 
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$here/../hooks/_harness_lib.sh"; . "$here/../lib/harness_detect.sh"
+repo="$(git rev-parse --show-toplevel 2>/dev/null)"
+# In a subshell, so the suite keeps the CLAUDE_PROJECT_DIR it was started with.
+with_repo_cfg() { (CLAUDE_PROJECT_DIR="$repo"; harness_load_cfg; "$@"); }
+repo_test_command() { harness_resolve_test_command "$repo" "$(hcfg '.stack.test_command' '')" "$(hcfg '.stack.name' '')"; }
+cd_part="$(printf '%s' "$cmd" | sed -nE 's/^[[:space:]]*(cd[[:space:]]+("[^"]*"|[^[:space:];&|]+))[[:space:]]*(&&|;).*/\1/p')"
+# What the suite printed: the file its own redirect names, else this runner's log.
+suite_output() {
+  local to; to="$(printf '%s' "$cmd" | sed -nE 's/^[^>]*[[:space:]][1&]?>>?[[:space:]]*([^[:space:];&|<>]+).*/\1/p')"
+  if [ -n "$to" ]; then bash -c "${cd_part:-:} >/dev/null; [ -f $to ] && cat -- $to" 2>/dev/null
+  elif [ -n "$own_group" ]; then cat "$log" 2>/dev/null; fi
+}
+
+# Hashed before the run, so files the suite writes don't change which tree the pass names.
+test_cmd="$(with_repo_cfg repo_test_command)"; tree_before=""; run_cmd="$cmd"
+if harness_plain_test_run "$cmd" "$test_cmd" &&
+   [ "$(bash -c "${cd_part:-:} >/dev/null && git rev-parse --show-toplevel" 2>/dev/null)" = "$repo" ]; then
+  tree_before="$(harness_worktree_tree "$repo" || true)"
+  [[ "$cmd" == *mise* ]] || run_cmd="$(harness_wrap_ruby "$repo" "$cmd")"
+fi
+
 [ -n "$own_group" ] && set -m
-if [ -n "$own_group" ]; then bash -c "$cmd" >"$log" 2>&1 & else bash -c "$cmd" & fi
+if [ -n "$own_group" ]; then bash -c "$run_cmd" >"$log" 2>&1 & else bash -c "$run_cmd" & fi
 child=$!
 set +m
 record_result() { # record_result <exit code>
@@ -168,4 +192,11 @@ record_result "$rc"
 [ -n "$log_copy" ] && [ -n "$own_group" ] && cp "$log" "$log_copy" 2>/dev/null
 show_log
 [ "$rc" = 0 ] || exit 1
+if [ -n "$tree_before" ]; then
+  if harness_ran_zero_tests "$(suite_output)"; then
+    echo "run_tests: no tests ran (every summary reported 0 tests), so this run doesn't count as a pass" >&2
+  elif ! with_repo_cfg harness_record_run "$repo" "$tree_before" "$test_cmd"; then
+    echo "run_tests: code or tests changed while the suite ran, so this run doesn't count as a pass. Run it again." >&2
+  fi
+fi
 exit 0
