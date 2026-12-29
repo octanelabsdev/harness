@@ -65,7 +65,7 @@ split_marker=.claude/.review/split-advised
 if harness_over_review_limit "$size_files" "$size_lines" \
    && [ "$(cat "$split_marker" 2>/dev/null || true)" != "$split_base" ]; then
   split_files_word=files; [ "$size_files" = 1 ] && split_files_word=file
-  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than 10 files or 400 lines). A change this size is hard to review well.
+  split_note="LARGE CHANGE — $size_files $split_files_word and $size_lines lines changed since the last commit (more than $HARNESS_REVIEW_MAX_FILES files or $HARNESS_REVIEW_MAX_LINES lines). A change this size is hard to review well.
 Before the review, stop and ask the engineer. Propose a concrete split: which files go in each PR, in what order, each part able to ship on its own. Then ask: split as proposed, or continue as one change? Start the review only after they answer."
 fi
 

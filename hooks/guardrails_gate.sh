@@ -386,14 +386,14 @@ engineer_stops() {
     deny "PLAN FIRST: no implementation edit, new dependency or generated file until the engineer has answered. Retrying is refused again. Show the engineer a short plan and ask with AskUserQuestion:
 1. Choices the request leaves open: values, limits, timeouts, wording, behavior, dependencies, how data is stored. Give your recommendation for each.
 2. Anything you would add that was not asked for, including what a harness checklist recommends.
-3. The parts, in order, with the files in each. Keep a part within $HARNESS_REVIEW_MAX_FILES files and $HARNESS_REVIEW_MAX_LINES lines, tests included, and able to stand on its own. A small change is one part.
+3. The parts, in order. A part is one working piece, with its tests, that a person can review and try. List the files in each. Aim for at most $HARNESS_REVIEW_MAX_FILES files and $HARNESS_REVIEW_MAX_LINES lines a part, but never cut a working piece in two to fit. A small change is one part.
 Build only what the engineer confirms, one part at a time: build it, test it, have it reviewed, show it, and commit once the engineer approves. Then start the next part.$agent_note"
   fi
   if [ "$writes" = true ] && past_review_limit "$rel"; then
     grep -qxF "$size_sha"$'\t'"$tree" "$smark.size-wait" 2>/dev/null ||
       printf '%s\t%s\n' "$size_sha" "$tree" >> "$smark.size-wait" 2>/dev/null || return 0
     [ "$headless" = true ] && engineer_answered
-    deny "SIZE STOP: this write brings the uncommitted work to $size_files files and $size_lines lines (limit: $HARNESS_REVIEW_MAX_FILES files or $HARNESS_REVIEW_MAX_LINES lines). Writes are refused until the engineer has answered. Stop building. Tell the engineer what works now, what is left, and which files would make up a part they can review and commit now, then ask with AskUserQuestion: finish and commit that part first, or continue as one change? Recommend the smaller part unless it can't stand on its own. The count starts again at each commit.$agent_note"
+    deny "SIZE STOP: this write brings the uncommitted work to $size_files files and $size_lines lines (limit: $HARNESS_REVIEW_MAX_FILES files or $HARNESS_REVIEW_MAX_LINES lines). Writes are refused until the engineer has answered. Tell the engineer what works now, what the piece you are on still needs, and what comes after it, then ask with AskUserQuestion: finish this piece and stop there for review and commit, or continue as one change? Recommend finishing the piece and stopping before the next one. If it already works, recommend reviewing and committing it now. Never propose cutting a working piece in two to fit the limit. The count starts again at each commit.$agent_note"
   fi
 }
 

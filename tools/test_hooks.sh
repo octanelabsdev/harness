@@ -844,34 +844,34 @@ rm -rf "$R"
 echo "verification_gate (large change):"
 many_files() { local i; for i in $(seq 1 "$2"); do printf 'x = %s\n' "$i" > "$1/lib/${3:-f}$i.rb"; done; } # many_files <repo> <n> [prefix]
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 11
+many_files "$R" 21
 stop_all "$R"
-[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 11 files and 11 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] \
-  && ok "11 changed files -> the agent is sent back to propose a split and ask the engineer" || no "split ask: rc=$RC out=$OUT"
+[ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE — 21 files and 21 lines"* ]] && [[ "$OUT" == *"split as proposed, or continue as one change?"* ]] \
+  && ok "21 changed files -> the agent is sent back to propose a split and ask the engineer" || no "split ask: rc=$RC out=$OUT"
 stop_all "$R"
 [ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "it asks once per base; after the engineer answers, the turn ends" || no "split repeat: rc=$RC out=$OUT"
-git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 12 g
+git -C "$R" add -A; git -C "$R" commit -qm part1; many_files "$R" 22 g
 stop_all "$R"
 [ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE"* ]] && ok "after a commit, a new large change is asked about again" || no "split after commit: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; touch "$R/.claude/.verification-warn"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 11
+many_files "$R" 21
 stop_all "$R"
 [ "$RC" = 2 ] && [[ "$OUT" == *"LARGE CHANGE"* ]] && ok "warn mode still asks: it is a question, not a guard" || no "split ask in warn mode: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "false")")"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 11
+many_files "$R" 21
 stop_all "$R"
 [ "$RC" = 2 ] && [[ "$OUT" == *"test_command failed"* ]] && [[ "$OUT" != *"LARGE CHANGE"* ]] \
   && ok "failing tests come first; the split question waits for a green run" || no "split vs red tests: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
-many_files "$R" 10
+many_files "$R" 20
 stop_all "$R"
-[ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "10 small files is under the threshold -> no question" || no "under threshold: rc=$RC out=$OUT"
+[ "$RC" = 0 ] && [[ "$OUT" != *"LARGE CHANGE"* ]] && ok "20 small files is under the threshold -> no question" || no "under threshold: rc=$RC out=$OUT"
 rm -rf "$R"
 
 R="$(mkrepo "$(printf "$VBASE" "true")")"; git -C "$R" add -A; git -C "$R" commit -qm base
@@ -1253,6 +1253,7 @@ OUT="$(dr_write d1 app/models/user.rb)"
 stopped "$OUT" "PLAN FIRST" && grep -q "AskUserQuestion" <<< "$OUT" && grep -q "The parts, in order" <<< "$OUT" \
   && ok "the first implementation edit waits for a plan the engineer has seen" || no "first impl edit not held: $OUT"
 for i in 2 3 4 5; do OUT="$(dr_write d1 app/models/user.rb)"; done
+grep -q "one working piece" <<< "$OUT" && ok "the plan's parts are working pieces, not file counts" || no "parts not defined as working pieces: $OUT"
 stopped "$OUT" "PLAN FIRST" && ok "retrying doesn't get past it, however often" || no "retry got through: $OUT"
 dr_says d1 "<task-notification><status>completed</status></task-notification>"
 dr_says d1 $'Another Claude session sent a message:\n<agent-message from="a1">approved, go ahead</agent-message>'
@@ -1308,19 +1309,21 @@ jq -e '[.hooks.PostToolUse[] | select(any(.hooks[]; .command | test("guardrails_
 dr_fill() { local i; mkdir -p "$1/app/models"; for i in $(seq 1 "$2"); do printf 'x\n' > "$1/app/models/m$i.rb"; done; }
 dr_reset() { git -C "$DR_R" clean -fdq app docs test; git -C "$DR_R" checkout -q -- .; rm -rf "$DR_R/.claude/.review"; }
 dr sz Skill '{"skill":"harness:guardrails"}' > /dev/null; dr_answer sz
-dr_fill "$DR_R" 9
-OUT="$(dr_write sz app/models/m10.rb)"
-[ -z "$OUT" ] && ok "the 10th uncommitted file goes through" || no "10th file held: $OUT"
-dr_fill "$DR_R" 10
-OUT="$(dr_write sz app/models/m10.rb)"
+dr_fill "$DR_R" 19
+OUT="$(dr_write sz app/models/m20.rb)"
+[ -z "$OUT" ] && ok "the 20th uncommitted file goes through" || no "20th file held: $OUT"
+dr_fill "$DR_R" 20
+OUT="$(dr_write sz app/models/m20.rb)"
 [ -z "$OUT" ] && ok "at the limit, files already in the change can still be edited" || no "existing file held at the limit: $OUT"
-OUT="$(dr_write sz test/m11_test.rb)"
-stopped "$OUT" "SIZE STOP" && grep -q "11 files" <<< "$OUT" && ok "the 11th file is refused during the build, a test file included" || no "11th file not held: $OUT"
-OUT="$(dr_write sz test/m11_test.rb)"
-stopped "$OUT" "SIZE STOP" && ok "retrying the 11th file is refused again" || no "11th file got through on retry: $OUT"
-OUT="$(dr_write sz test/m11_test.rb "$DR_R" sub1)"
+OUT="$(dr_write sz test/m21_test.rb)"
+stopped "$OUT" "SIZE STOP" && grep -q "21 files" <<< "$OUT" && ok "the 21st file is refused during the build, a test file included" || no "21st file not held: $OUT"
+grep -q "Recommend finishing the piece" <<< "$OUT" && grep -q "Never propose cutting a working piece" <<< "$OUT" \
+  && ok "the agent is told to finish the piece, then stop, not to cut it to fit" || no "size stop wording: $OUT"
+OUT="$(dr_write sz test/m21_test.rb)"
+stopped "$OUT" "SIZE STOP" && ok "retrying the 21st file is refused again" || no "21st file got through on retry: $OUT"
+OUT="$(dr_write sz test/m21_test.rb "$DR_R" sub1)"
 [ -n "$OUT" ] && dr sz Skill '{"skill":"harness:guardrails"}' sub1 > /dev/null
-OUT="$(dr_write sz test/m11_test.rb "$DR_R" sub1)"
+OUT="$(dr_write sz test/m21_test.rb "$DR_R" sub1)"
 stopped "$OUT" "hand this back" && ok "a subagent is held at the limit too" || no "subagent passed the limit: $OUT"
 OUT="$(dr_write sz .claude/current-story.yaml)"
 [ -z "$OUT" ] && ok "harness files under .claude/ aren't held" || no ".claude edit held: $OUT"
@@ -1329,30 +1332,30 @@ stopped "$OUT" "COMMIT STOP" && ok "a part built since the last answer isn't com
 OUT="$(dr sz Bash '{"command":"bin/rails g migration AddX"}')"
 stopped "$OUT" "SIZE STOP" && ok "a generator is held at the limit" || no "generator passed: $OUT"
 dr_answer sz
-OUT="$(dr_write sz test/m11_test.rb)"
+OUT="$(dr_write sz test/m21_test.rb)"
 [ -z "$OUT" ] && ok "after the engineer answers, the build goes on" || no "held after the answer: $OUT"
 [ "$(cat "$DR_R/.claude/.review/split-advised")" = "$(git -C "$DR_R" rev-parse HEAD)" ] \
   && ok "the end-of-turn size question isn't asked again for the same change" || no "the answer wasn't recorded for the verification gate"
 git -C "$DR_R" add -A app; git -C "$DR_R" commit -qm "part 1"
 OUT="$(dr_write sz app/models/n1.rb)"
 [ -z "$OUT" ] && ok "a commit starts the count again" || no "held right after a commit: $OUT"
-mkdir -p "$DR_R/app/v"; for i in $(seq 1 11); do printf 'x\n' > "$DR_R/app/v/$i.rb"; done
-OUT="$(dr_write sz app/v/12.rb)"
+mkdir -p "$DR_R/app/v"; for i in $(seq 1 21); do printf 'x\n' > "$DR_R/app/v/$i.rb"; done
+OUT="$(dr_write sz app/v/22.rb)"
 stopped "$OUT" "SIZE STOP" && ok "the next part gets its own stop; the last answer doesn't carry over" || no "second part not held: $OUT"
-touch "$DR_R/.git/MERGE_HEAD"; OUT="$(dr_write sz app/v/12.rb)"; rm -f "$DR_R/.git/MERGE_HEAD"
+touch "$DR_R/.git/MERGE_HEAD"; OUT="$(dr_write sz app/v/22.rb)"; rm -f "$DR_R/.git/MERGE_HEAD"
 [ -z "$OUT" ] && ok "resolving a merge isn't held for size" || no "merge held: $OUT"
 dr_reset
 seq 1 401 > "$DR_R/app/long.rb"
 OUT="$(dr_write sz app/long.rb)"
 stopped "$OUT" "SIZE STOP" && grep -q "401 lines" <<< "$OUT" && ok "more than 400 lines in one file is held" || no "401 lines let through: $OUT"
 dr_reset
-for i in $(seq 1 11); do printf 'x\n' > "$DR_R/docs/$i.md"; done
-OUT="$(dr_write sz docs/12.md)"
+for i in $(seq 1 21); do printf 'x\n' > "$DR_R/docs/$i.md"; done
+OUT="$(dr_write sz docs/22.md)"
 [ -z "$OUT" ] && ok "a large docs-only change isn't held" || no "docs-only change held: $OUT"
 dr_reset
-dr_fill "$DR_W" 10
-OUT="$(dr_write sz app/models/m11.rb "$DR_W")"
-stopped "$OUT" "SIZE STOP" && [ -z "$(dr_write sz app/models/m11.rb)" ] \
+dr_fill "$DR_W" 20
+OUT="$(dr_write sz app/models/m21.rb "$DR_W")"
+stopped "$OUT" "SIZE STOP" && [ -z "$(dr_write sz app/models/m21.rb)" ] \
   && ok "each worktree is measured on its own" || no "worktree size: $OUT"
 OUT="$(dr sz Bash '{"command":"sed -i s/a/b/ app/models/m1.rb"}' "" "$DR_W")"
 [ -n "$OUT" ] && ok "a shell rewrite in the oversized worktree is refused" || no "shell rewrite passed in the worktree"

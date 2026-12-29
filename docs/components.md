@@ -81,7 +81,7 @@ When a turn ends with implementation code changed (per `impl_dirs`), it **runs t
 is safe to block on. It also **advises** (never blocks) when a UI/impl change (per `ui_dirs`) shipped
 without a change under `operator_test_dir` — i.e. no operator-journey test. It short-circuits on
 `stop_hook_active` so it can never loop. When the work in flight passes the split threshold (more than
-10 files or 400 lines against the last commit, new files included), the turn goes back to the agent
+20 files or 400 lines against the last commit, new files included), the turn goes back to the agent
 once (**LARGE CHANGE**): before the review, it proposes a concrete split (which files go in each PR, in
 what order) and asks you to split as proposed or continue as one change. It asks once per base commit,
 after the tests pass, and in warn mode too, because it is a question and not a guard. Answering ends it. Inert unless `components.verification_gate` is `true`. A git
@@ -312,16 +312,19 @@ agent shows a short plan and asks with AskUserQuestion:
 1. the choices the request leaves open (values, limits, timeouts, wording, behavior, dependencies, how
    data is stored), each with a recommendation
 2. anything it would add that was not asked for, including what a harness checklist recommends
-3. the parts, in order, with the files in each
+3. the parts, in order, with the files in each; a part is one working piece, with its tests, that a person
+   can review and try
 
 Retrying doesn't get past the stop. Answering the question, approving a plan in plan mode, or replying in
 chat after the refusal does, and one answer lasts the session. Reports from subagents and background
 tasks don't count. A small fix gets one question; edits outside `impl_dirs` get none. The gate can tell
 that you answered, not whether the plan was good.
 
-**Size stop: 10 files or 400 lines.** A write that takes the uncommitted work past 10 files or 400 lines
-(tests and new files included, `.claude/` not) is **denied** until the engineer has answered: finish and
-commit a smaller part first, or continue as one change. The count starts again at each commit, and your
+**Size stop: 20 files or 400 lines.** A write that takes the uncommitted work past 20 files or 400 lines
+(tests and new files included, `.claude/` not) is **denied** until the engineer has answered: finish the
+piece in progress and stop there for review and commit, or continue as one change. The limit is there to
+stop one-shot builds and PRs too big to review, so the agent recommends finishing the piece and never
+cutting a working one in two. The count starts again at each commit, and your
 answer lasts until then. Each git worktree is measured on its own. Changes with no implementation files,
 and conflict resolution during a merge or rebase, aren't held. The [verification
 gate](#verification-gate-verification_gate-stop-hook) uses the same limit at the end of a turn and
