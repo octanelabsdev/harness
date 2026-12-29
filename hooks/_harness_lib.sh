@@ -97,13 +97,32 @@ path_under() {  # path_under <rel-path> <key>
   return 1
 }
 
-# Size of the work in flight, measured like the review measures it: the tree against HEAD, new files
-# included, .claude left out. Binary files count as files but add no lines.
+# Tests and generated files don't count toward the size of a change: in clean-room run 9 half of a
+# sensible part was tests. Goes by name, because a repo's test_dir can hold product code too.
+harness_size_exempt() { # harness_size_exempt <rel-path>
+  case "$1" in
+    test/*|tests/*|spec/*|__tests__/*|e2e/*|*/test/*|*/tests/*|*/spec/*|*/__tests__/*|*/e2e/*) return 0 ;;
+    db/schema.rb|*/db/schema.rb|db/structure.sql|*/db/structure.sql) return 0 ;;
+  esac
+  case "${1##*/}" in
+    test_*.*|*_test.*|*_spec.*|*.test.*|*.spec.*) return 0 ;;
+    *.lock|bun.lockb|package-lock.json|pnpm-lock.yaml|go.sum) return 0 ;;
+  esac
+  return 1
+}
+
+# Size of the work in flight: the tree against HEAD, new files included, .claude, tests and generated
+# files left out. Binary files count as files but add no lines.
 harness_diff_size() { # harness_diff_size <repo> -> "<files> <lines>"
-  local files lines f n
-  read -r files lines < <(git -C "$1" diff --numstat HEAD -- . ':(exclude).claude' 2>/dev/null \
-    | awk '{ f++; if ($1 != "-") l += $1 + $2 } END { print f + 0, l + 0 }')
+  local files=0 lines=0 added removed f n
+  while IFS=$'\t' read -r -d '' added removed f; do
+    [ -n "$f" ] || { IFS= read -r -d '' f; IFS= read -r -d '' f; }   # a rename: old path, then new
+    harness_size_exempt "$f" && continue
+    files=$((files + 1))
+    [ "$added" = - ] || lines=$((lines + added + removed))
+  done < <(git -C "$1" diff --numstat -z HEAD -- . ':(exclude).claude' 2>/dev/null)
   while IFS= read -r -d '' f; do
+    harness_size_exempt "$f" && continue
     files=$((files + 1))
     n="$(wc -l < "$1/$f" 2>/dev/null || echo 0)"; lines=$((lines + n))
   done < <(git -C "$1" ls-files -z --others --exclude-standard -- . ':(exclude).claude' 2>/dev/null)

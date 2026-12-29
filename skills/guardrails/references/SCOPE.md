@@ -29,5 +29,5 @@ A senior engineer's instinct is to delete, not to add. The simple version is eas
 ## When the ask itself is big
 Large asks still have a smallest version. Build that, show it, and let the human choose the next step — phased work beats one large speculative diff.
 Plan the parts before the first edit. A part is one working piece, with its tests, that a person can review and
-try. Aim for at most 20 files and 400 lines, but never cut a working piece in two to fit: finish it, then stop
+try. List its files by name and count them from the list. Aim for at most 20 files and 400 lines, not counting tests and generated files, but never cut a working piece in two to fit: finish it, then stop
 before the next. Build one part, test it, have it reviewed, show it, and commit it once the human approves.

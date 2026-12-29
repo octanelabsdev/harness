@@ -1277,6 +1277,33 @@ dr_event d4x '{"hook_event_name":"PostToolUse","tool_name":"ExitPlanMode"}'
 OUT="$(dr_write d4x app/models/user.rb)"
 [ -z "$OUT" ] && ok "a plan approved in plan mode counts as the answer" || no "held after plan approval: $OUT"
 
+# Run 9, 2026-12-29: the engineer turned down both options for a key, and the agent built its own unseen.
+dr_picks() { # dr_picks <session> <answers json>
+  dr_event "$1" "$(jq -nc --argjson a "$2" '{hook_event_name:"PostToolUse",tool_name:"AskUserQuestion",
+    tool_input:{questions:[{question:"Which key?",options:[{label:"Shared (Recommended)"},{label:"Separate"}]},
+      {question:"Which extras?",multiSelect:true,options:[{label:"Typed key"},{label:"Typed key, hidden"},{label:"Reset"}]}]},
+    tool_response:{answers:$a}}')"
+}
+dr ty Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_picks ty '{"Which key?":"Neither. Find something better","Which extras?":"Reset"}'
+OUT="$(dr_write ty app/models/user.rb)"
+stopped "$OUT" "in their own words" && grep -q "Which key? -> Neither. Find something better" <<< "$OUT" && ! grep -q "Which extras?" <<< "$OUT" \
+  && ok "a typed answer to the plan is shown back before the build" || no "typed answer let through: $OUT"
+grep -q "in their own words" <<< "$(dr_write ty app/models/user.rb)" && ok "retrying doesn't get past that either" || no "typed answer: retry got through"
+grep -q "in their own words" <<< "$(dr ty Bash '{"command":"bundle add rotp"}')" && ok "nor does starting with a new gem" || no "typed answer: gem added"
+dr_picks ty '{"Which key?":"Separate"}'
+[ -z "$(dr_write ty app/models/user.rb)" ] && ok "once the engineer picks an option, the build starts" || no "held after a picked option"
+dr_picks ty '{"Which key?":"Actually, call it APP_KEY"}'
+[ -z "$(dr_write ty app/models/user.rb)" ] && ok "a typed answer later in the session doesn't close the plan again" || no "plan reopened mid-build"
+dr ty2 Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_picks ty2 '{"Which key?":"Shared (Recommended)","Which extras?":"Typed key, hidden, Reset"}'
+[ -z "$(dr_write ty2 app/models/user.rb)" ] && ok "several picked options aren't a typed answer" || no "multi-select read as typed"
+dr ty3 Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_picks ty3 '{"Which extras?":"Reset, and a QR code"}'
+grep -q "in their own words" <<< "$(dr_write ty3 app/models/user.rb)" && ok "a typed addition to picked options is a typed answer" || no "typed addition let through"
+dr_says ty3 "yes, build that"
+[ -z "$(dr_write ty3 app/models/user.rb)" ] && ok "a reply in chat settles a typed answer" || no "held after a chat reply to a typed answer"
+
 dr d3 Skill '{"skill":"harness:guardrails"}' sub9 > /dev/null
 OUT="$(dr d3 Edit '{"file_path":"app/models/user.rb"}' sub9)"
 stopped "$OUT" "hand this back to the main agent" && ok "giving the build to a subagent doesn't skip the plan" || no "subagent let through: $OUT"
@@ -1315,15 +1342,16 @@ OUT="$(dr_write sz app/models/m20.rb)"
 dr_fill "$DR_R" 20
 OUT="$(dr_write sz app/models/m20.rb)"
 [ -z "$OUT" ] && ok "at the limit, files already in the change can still be edited" || no "existing file held at the limit: $OUT"
-OUT="$(dr_write sz test/m21_test.rb)"
-stopped "$OUT" "SIZE STOP" && grep -q "21 files" <<< "$OUT" && ok "the 21st file is refused during the build, a test file included" || no "21st file not held: $OUT"
+OUT="$(dr_write sz app/models/m21.rb)"
+stopped "$OUT" "SIZE STOP" && grep -q "21 files" <<< "$OUT" && ok "the 21st file is refused during the build" || no "21st file not held: $OUT"
+[ -z "$(dr_write sz test/m21_test.rb)" ] && ok "a test is never held for size" || no "a test file was held for size"
 grep -q "Recommend finishing the piece" <<< "$OUT" && grep -q "Never propose cutting a working piece" <<< "$OUT" \
   && ok "the agent is told to finish the piece, then stop, not to cut it to fit" || no "size stop wording: $OUT"
-OUT="$(dr_write sz test/m21_test.rb)"
+OUT="$(dr_write sz app/models/m21.rb)"
 stopped "$OUT" "SIZE STOP" && ok "retrying the 21st file is refused again" || no "21st file got through on retry: $OUT"
-OUT="$(dr_write sz test/m21_test.rb "$DR_R" sub1)"
+OUT="$(dr_write sz app/models/m21.rb "$DR_R" sub1)"
 [ -n "$OUT" ] && dr sz Skill '{"skill":"harness:guardrails"}' sub1 > /dev/null
-OUT="$(dr_write sz test/m21_test.rb "$DR_R" sub1)"
+OUT="$(dr_write sz app/models/m21.rb "$DR_R" sub1)"
 stopped "$OUT" "hand this back" && ok "a subagent is held at the limit too" || no "subagent passed the limit: $OUT"
 OUT="$(dr_write sz .claude/current-story.yaml)"
 [ -z "$OUT" ] && ok "harness files under .claude/ aren't held" || no ".claude edit held: $OUT"
@@ -1332,7 +1360,7 @@ stopped "$OUT" "COMMIT STOP" && ok "a part built since the last answer isn't com
 OUT="$(dr sz Bash '{"command":"bin/rails g migration AddX"}')"
 stopped "$OUT" "SIZE STOP" && ok "a generator is held at the limit" || no "generator passed: $OUT"
 dr_answer sz
-OUT="$(dr_write sz test/m21_test.rb)"
+OUT="$(dr_write sz app/models/m21.rb)"
 [ -z "$OUT" ] && ok "after the engineer answers, the build goes on" || no "held after the answer: $OUT"
 [ "$(cat "$DR_R/.claude/.review/split-advised")" = "$(git -C "$DR_R" rev-parse HEAD)" ] \
   && ok "the end-of-turn size question isn't asked again for the same change" || no "the answer wasn't recorded for the verification gate"
@@ -1349,6 +1377,18 @@ seq 1 401 > "$DR_R/app/long.rb"
 OUT="$(dr_write sz app/long.rb)"
 stopped "$OUT" "SIZE STOP" && grep -q "401 lines" <<< "$OUT" && ok "more than 400 lines in one file is held" || no "401 lines let through: $OUT"
 dr_reset
+# Run 9: a part with 336 lines of app code and 351 of tests was stopped partway through.
+mkdir -p "$DR_R/db" "$DR_R/web/src"; dr_fill "$DR_R" 19
+seq 1 900 > "$DR_R/test/user_test.rb"; seq 1 900 > "$DR_R/web/src/form.spec.ts"
+seq 1 900 > "$DR_R/Gemfile.lock"; seq 1 900 > "$DR_R/db/schema.rb"
+OUT="$(dr_write sz app/models/m20.rb)"
+[ -z "$OUT" ] && ok "tests and generated files don't count toward the size" || no "tests or generated files counted: $OUT"
+git -C "$DR_R" add -A; git -C "$DR_R" commit -qm "tracked"
+seq 1 1900 > "$DR_R/test/user_test.rb"; seq 1 1900 > "$DR_R/Gemfile.lock"
+git -C "$DR_R" mv app/models/m1.rb app/models/renamed.rb; printf 'y\n' > "$DR_R/app/models/m2.rb"
+[ "$(bash -c '. "$1/_harness_lib.sh"; harness_diff_size "$2"' _ "$HOOKS" "$DR_R")" = "2 2" ] \
+  && ok "nor do edits to tracked ones; a rename is one file" || no "tracked size: $(bash -c '. "$1/_harness_lib.sh"; harness_diff_size "$2"' _ "$HOOKS" "$DR_R")"
+git -C "$DR_R" reset -q --hard HEAD~1; dr_reset
 for i in $(seq 1 21); do printf 'x\n' > "$DR_R/docs/$i.md"; done
 OUT="$(dr_write sz docs/22.md)"
 [ -z "$OUT" ] && ok "a large docs-only change isn't held" || no "docs-only change held: $OUT"
