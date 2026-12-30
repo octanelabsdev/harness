@@ -64,6 +64,26 @@ harness_verification_warn() {
   [ -z "$(harness_cfg)" ] && [ -n "$(harness_implicit_profile)" ]
 }
 
+# Each gate that is on and whether it blocks or only warns, comma-separated ("none on" if none), so
+# nobody mistakes a warning for a guard. The session banner and the status line both print it.
+harness_gate_modes() {
+  local repo vmode gates=() line
+  repo="$(harness_repo)"
+  if component_on verification_gate; then
+    if harness_verification_warn; then vmode=warns; else vmode=blocks; fi
+    gates+=("verification $vmode")
+    if [ "$(hcfg '.components."commit_gate"' 'true')" != "false" ]; then
+      if [ -f "$repo/.claude/.verification-warn" ]; then gates+=("commit warns"); else gates+=("commit blocks"); fi
+    fi
+    component_on review_gate && gates+=("review $vmode")
+  fi
+  if component_on pipeline_gate; then
+    if [ -f "$repo/.claude/.pipeline-block" ]; then gates+=("pipeline blocks"); else gates+=("pipeline warns"); fi
+  fi
+  [ "${#gates[@]}" -gt 0 ] || { printf 'none on'; return; }
+  line="$(printf '%s, ' "${gates[@]}")"; printf '%s' "${line%, }"
+}
+
 # jq read with a default. Usage: hcfg '.stack.test_command' 'bin/rails test'
 # Note: we do NOT use jq's `//` operator — it treats a literal `false` as empty, which would make a
 # `components.<x>: false` toggle silently fall back to its default. Read the value raw and treat only
