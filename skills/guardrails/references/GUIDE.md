@@ -16,7 +16,7 @@ Handover:
 - G10. Do only the job they named. The gate can't tell one file from another, so staying inside the job is up to you. Re-read each file before you edit it: they may have changed it.
 - G11. End with every file you touched, what works, what doesn't, and "The files are yours again." Then the next step.
 - G12. Their next message locks the files, even partway through. Say what is done and what isn't, and answer the message. Don't ask for the files back unless the work can't be left as it is.
-- G13. "You take over" hands you the rest of the part: build it from the code as they left it, and the files stay open. "I'll drive" gives the lead back to them: stop, say what is done and what isn't, and give the next step.
+- G13. "You take over" or "you drive" hands you the rest of the part: build it from the code as they left it, and the files stay open. "I'll drive" gives the lead back to them: stop, say what is done and what isn't, and give the next step.
 
 Finishing the part:
 - G14. When the part works, say so and offer the review. Give findings to them as next steps; fix one yourself only after a handover.

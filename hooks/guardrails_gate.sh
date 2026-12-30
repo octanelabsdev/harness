@@ -277,24 +277,33 @@ if [ -s "$smark.lead-commit" ]; then
   rm -f "$smark.lead-commit"
 fi
 lead_context() { # lead_context <hook event>
-  local state
+  local has=agent told=agent state="" notice="The agent has the files. Say \"I'll drive\" to take them back."
   if [ -n "$took_over" ]; then
     state="AGENT BUILDS: the engineer handed you the rest of this part, and the files stay open to you until they say \"I'll drive\". Start from the code as they left it. Show the result and ask before you commit."
-    jq -nc --arg e "$1" --arg c "$state" '{hookSpecificOutput:{hookEventName:$e,additionalContext:$c}}'
-    return 0
+  elif [ -e "$smark.lead" ] && [ -e "$smark.lead-open" ]; then
+    has=job; notice="The agent has the files for this job. Your next message takes them back."
+    state="YOU LEAD, HANDOVER: the engineer handed you a job, so you can edit until their next message. Do only that job, then list every file you touched and give the files back. Follow $guide_md."
+  elif [ -e "$smark.lead" ]; then
+    has=engineer; notice="You have the files. To hand them over, start a message with \"you take\" (one job) or \"you take over\" (the rest of this part)."
+    state="YOU LEAD: the engineer is writing this part and you are guiding. The repo's files are locked to you. Follow $guide_md."
   fi
-  [ -e "$smark.lead" ] || return 0
-  state="YOU LEAD: the engineer is writing this part and you are guiding. The repo's files are locked to you. Follow $guide_md."
-  [ -e "$smark.lead-open" ] && state="YOU LEAD, HANDOVER: the engineer handed you a job, so you can edit until their next message. Do only that job, then list every file you touched and give the files back. Follow $guide_md."
-  jq -nc --arg e "$1" --arg c "$state" '{hookSpecificOutput:{hookEventName:$e,additionalContext:$c}}'
+  # The engineer sees who has the files only when that changed since they were last told.
+  [ -s "$smark.lead-told" ] && told=$(< "$smark.lead-told")
+  if [ "$has" = "$told" ]; then notice=""; else printf '%s' "$has" > "$smark.lead-told" 2>/dev/null; fi
+  [ -n "$state$notice" ] || return 0
+  jq -nc --arg e "$1" --arg c "$state" --arg n "$notice" '
+    (if $n == "" then {} else {systemMessage:$n} end)
+    + (if $c == "" then {} else {hookSpecificOutput:{hookEventName:$e,additionalContext:$c}} end)'
 }
 # Only at the start of a message or answer: "why did you take that approach?" hands nothing over.
 took_over=""
 lead_words() { # lead_words <what the engineer said or picked>
   local start='^[[:space:]]*((ok|okay|yes|yep|sure|great|thanks|now|and|please)[,.!]?[[:space:]]+)*' end='([^[:alnum:]]|$)'
-  if grep -qiE "$start(you lead|(i'll|i’ll|i will|let me|i want to) (drive|lead|take over))$end" <<< "$1"; then
+  local will="(i'll|i’ll|ill|i will|let me|i want to|i'm going to|i’m going to)" am="(i'm|i’m|im|i am)"
+  local take='(back|over|back over|(it|this|them|the files) (back|over|back over|from here)|the (lead|wheel))'
+  if grep -qiE "$start(you lead|my turn|i (drive|lead)|$will (drive|lead|take $take)|$am (driving|leading|taking $take))$end" <<< "$1"; then
     : > "$smark.lead"; rm -f "$smark.lead-open"
-  elif [ -e "$smark.lead" ] && grep -qiE "$start(agent builds|you take over)$end" <<< "$1"; then
+  elif [ -e "$smark.lead" ] && grep -qiE "$start(agent builds|take over|you (can )?(drive|take $take)|(you're|you’re|you are) driving)$end" <<< "$1"; then
     rm -f "$smark.lead" "$smark.lead-open"; took_over=1
   elif [ -e "$smark.lead" ] && grep -qiE "${start}you take$end" <<< "$1"; then
     : > "$smark.lead-open"
