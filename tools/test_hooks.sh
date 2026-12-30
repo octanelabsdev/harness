@@ -1486,6 +1486,20 @@ locked "$(dr_write ld app/x.rb)" && ok "another agent can't hand the files over"
 ld_pick ld "You take it" > /dev/null
 [ -z "$(dr_write ld app/x.rb)" ] && ok "picking \"You take it\" hands over too" || no "picked handover still locked"
 dr_says ld "thanks" > /dev/null
+OUT="$(dr_says ld "you take over from here, i'll let you know when I want to drive again")"
+grep -q "AGENT BUILDS" <<< "$OUT" && [ -z "$(dr_write ld app/x.rb)" ] && ok "\"you take over\" gives the agent the rest of the part" || no "take over: $OUT"
+OUT="$(dr_says ld "why does it reset?")"
+[ -z "$OUT" ] && [ -z "$(dr_write ld app/x.rb)" ] && ok "a question doesn't lock the files after \"you take over\"" || no "locked after a take over: $OUT"
+for m in "I'll drive" "ok, I’ll take over again" "let me drive"; do
+  ld_pick ld "Agent builds" > /dev/null; OUT="$(dr_says ld "$m")"
+  grep -q "locked to you" <<< "$OUT" && locked "$(dr_write ld app/x.rb)" && ok "takes the lead back: $m" || no "still open: $m: $OUT"
+done
+ld_pick ld "Agent builds" > /dev/null; dr_says ld "should I drive or you?" > /dev/null
+[ -z "$(dr_write ld app/x.rb)" ] && ok "a question about driving doesn't take the lead" || no "a question took the lead"
+dr_says ld "I'll lead" > /dev/null
+for c in "mkdir -p $GG_TMP/try && git ls-files -co --exclude-standard | tar c -T - | tar x -C $GG_TMP/try" "cd $GG_TMP/try && bin/rails runner ../t.rb 2>&1 | head -5"; do
+  [ -z "$(ld_bash ld "$c")" ] && ok "the agent can try code in a scratch copy: ${c%% *}" || no "scratch copy refused: $(ld_bash ld "$c")"
+done
 dr_fill "$DR_R" 25; dr_says ld "you take the last file" > /dev/null
 [ -z "$(dr_write ld app/models/m26.rb)" ] && ok "the size stop stands down while the engineer leads" || no "size stop during a handover"
 printf '1\t%s\tbin/rails test\n' "$(($(date +%s) + 60))" > "$DR_R/.git/harness-test-result"

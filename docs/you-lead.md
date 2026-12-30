@@ -5,7 +5,7 @@ work. Your files are locked to it until you hand something over.
 
 ## The handover
 
-**Start a message with "you take" and the agent can edit. Your next message locks the files again.**
+**Start a message with "you take" and the agent can do that job. Your next message locks the files again.**
 
 > **You:** you take the tests for the password limit
 >
@@ -21,8 +21,10 @@ work. Your files are locked to it until you hand something over.
 | **Hand over a job** | Start a message with **"you take"**: "you take the tests", "ok, you take the migration" |
 | **Accept the agent's offer** | Pick **"You take it"** in the question box |
 | **Take the files back** | Send any message. You don't need a special phrase |
+| **Hand over the rest of the part** | Start a message with **"you take over"**. The files stay open to the agent until you say otherwise |
+| **Lead again** | Start a message with **"I'll drive"**. The files lock |
 
-The agent gives the files back when the job is done, and lists every file it touched. If your message
+After a job, the agent gives the files back and lists every file it touched. If your message
 arrives partway through, it stops editing and tells you what is done and what isn't.
 
 !!! note "What doesn't hand anything over"
@@ -47,7 +49,7 @@ Before it builds anything, the agent shows you a plan and asks who builds the fi
 - **You lead, agent guides:** you write it. The files lock as soon as you pick this.
 
 You choose again for each part, so you can lead the one you care about and leave the rest to the agent. If
-you say "I'll lead" in chat, ask for the question box: picking the option is what locks the files.
+the agent didn't ask, start a message with "I'll drive".
 
 ## While you lead
 
@@ -65,7 +67,7 @@ security problem.
 
 When the part works, the agent offers a review and gives you the findings as next steps. Then it asks whether
 to commit. Leading ends when the agent's commit lands, and the next part starts with the same choice. To stop
-sooner, tell the agent, and pick "Agent builds" when it asks.
+sooner, say "you take over": the agent finishes the part, and still asks you before it commits.
 
 ## What the harness enforces
 

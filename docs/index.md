@@ -17,6 +17,7 @@ agent guides. **Your files are locked to the agent until you hand something over
 
 - **Hand over a job:** start a message with **"you take"**, or pick **"You take it"** when the agent offers.
 - **Take the files back:** send any message.
+- **Switch who drives:** start a message with **"you take over"** or **"I'll drive"**.
 
 [How the handover works →](you-lead.md){ .md-button .md-button--primary }
 

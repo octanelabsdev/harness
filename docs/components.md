@@ -347,7 +347,8 @@ that you said yes to the commit. It works whether or not the skill is loaded.
 
 **You lead: the files are locked until you hand over.** After you pick "You lead, agent guides", every edit
 the agent makes to a repo file is **denied**, subagents included, until you start a message with "you take" or
-pick "You take it". Your next message locks the files again. The size stop, the red-test reminder and the
+pick "You take it". Your next message locks the files again. "You take over" ends the lock until you say
+"I'll drive". The size stop, the red-test reminder and the
 verification gate stand down while you lead; the commit gate and commit stop don't. See
 [You lead, agent guides](you-lead.md).
 

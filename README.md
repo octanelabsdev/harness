@@ -20,6 +20,7 @@ the agent guides. Your files are locked to the agent until you hand something ov
 - **Hand over a job:** start a message with **"you take"** ("you take the tests"), or pick **"You take it"**
   when the agent offers.
 - **Take the files back:** send any message.
+- **Switch who drives:** start a message with **"you take over"** or **"I'll drive"**.
 
 Full guide: [You lead, agent guides](https://harness.octanelabs.dev/you-lead/).
 

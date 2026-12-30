@@ -268,8 +268,8 @@ typed_answers() {
 }
 
 # "You lead, agent guides": the engineer writes the part and the agent's edits are refused. `.lead` lasts
-# until the agent's commit of the part lands or the engineer picks "Agent builds". `.lead-open` is a
-# handover, and the engineer's next message ends it.
+# until the agent's commit of the part lands or the engineer hands the rest over ("you take over", "Agent
+# builds"). `.lead-open` is a handover of one job, and the engineer's next message ends it.
 guide_md="$(cd "$HERE/../skills/guardrails/references" 2>/dev/null && pwd)/GUIDE.md"
 if [ -s "$smark.lead-commit" ]; then
   IFS=$'\t' read -r lead_head lead_tree < "$smark.lead-commit"
@@ -278,23 +278,32 @@ if [ -s "$smark.lead-commit" ]; then
 fi
 lead_context() { # lead_context <hook event>
   local state
+  if [ -n "$took_over" ]; then
+    state="AGENT BUILDS: the engineer handed you the rest of this part, and the files stay open to you until they say \"I'll drive\". Start from the code as they left it. Show the result and ask before you commit."
+    jq -nc --arg e "$1" --arg c "$state" '{hookSpecificOutput:{hookEventName:$e,additionalContext:$c}}'
+    return 0
+  fi
   [ -e "$smark.lead" ] || return 0
   state="YOU LEAD: the engineer is writing this part and you are guiding. The repo's files are locked to you. Follow $guide_md."
   [ -e "$smark.lead-open" ] && state="YOU LEAD, HANDOVER: the engineer handed you a job, so you can edit until their next message. Do only that job, then list every file you touched and give the files back. Follow $guide_md."
   jq -nc --arg e "$1" --arg c "$state" '{hookSpecificOutput:{hookEventName:$e,additionalContext:$c}}'
 }
-lead_choice() {
-  local picked
-  picked=$(field '(.tool_response.answers? // .tool_input.answers? // {})[] | tostring')
-  if grep -qi '^agent builds' <<< "$picked"; then rm -f "$smark.lead" "$smark.lead-open"
-  elif grep -qi '^you lead' <<< "$picked"; then : > "$smark.lead"; rm -f "$smark.lead-open"
-  elif [ -e "$smark.lead" ] && grep -qi '^you take' <<< "$picked"; then : > "$smark.lead-open"
+# Only at the start of a message or answer: "why did you take that approach?" hands nothing over.
+took_over=""
+lead_words() { # lead_words <what the engineer said or picked>
+  local start='^[[:space:]]*((ok|okay|yes|yep|sure|great|thanks|now|and|please)[,.!]?[[:space:]]+)*' end='([^[:alnum:]]|$)'
+  if grep -qiE "$start(you lead|(i'll|i’ll|i will|let me|i want to) (drive|lead|take over))$end" <<< "$1"; then
+    : > "$smark.lead"; rm -f "$smark.lead-open"
+  elif [ -e "$smark.lead" ] && grep -qiE "$start(agent builds|you take over)$end" <<< "$1"; then
+    rm -f "$smark.lead" "$smark.lead-open"; took_over=1
+  elif [ -e "$smark.lead" ] && grep -qiE "${start}you take$end" <<< "$1"; then
+    : > "$smark.lead-open"
   fi 2>/dev/null
 }
 
 case "$(field .hook_event_name)" in
   PostToolUse)
-    [ "$tool" = AskUserQuestion ] && lead_choice
+    [ "$tool" = AskUserQuestion ] && lead_words "$(field '(.tool_response.answers? // .tool_input.answers? // {})[] | tostring')"
     case "$tool" in
       ExitPlanMode) engineer_answered ;;
       AskUserQuestion)
@@ -317,11 +326,8 @@ case "$(field .hook_event_name)" in
     # A reply in chat clears the plan and size stops only while one is waiting; the request itself came
     # before them. For the commit stop every message counts, because only later changes are held.
     if [ -e "$smark.decide-wait" ] || [ -e "$smark.size-wait" ]; then engineer_answered; else record_seen; fi
-    # Only at the start of a message: "why did you take that approach?" hands nothing over.
     rm -f "$smark.lead-open"
-    [ -e "$smark.lead" ] && field .prompt | head -n 1 |
-      grep -qiE '^[[:space:]]*((ok|okay|yes|yep|sure|great|thanks|now|and|please)[,.!]?[[:space:]]+)*you take([[:space:]]|$)' &&
-      : > "$smark.lead-open" 2>/dev/null
+    lead_words "$(field .prompt | head -n 1)"
     lead_context UserPromptSubmit
     exit 0 ;;
 esac
@@ -505,7 +511,7 @@ lead_stop() {
     *) return 0 ;;
   esac
   [ -n "$(field .agent_id)" ] && who="You are a subagent: stop here and hand this back to the main agent."
-  deny "YOU LEAD: the engineer is writing this part, so the repo's files are locked to you. $who A message of theirs that starts with \"you take\" hands you a job too. Send test output and scratch files to \$TMPDIR. How to guide: $guide_md"
+  deny "YOU LEAD: the engineer is writing this part, so the repo's files are locked to you. $who A message of theirs that starts with \"you take\" hands you a job too. Only trying something out in a scratch copy? Make the copy as G5 of the guide shows; cp is refused wherever it writes. How to guide: $guide_md"
 }
 cmd=$(field .tool_input.command)
 commit_stop
