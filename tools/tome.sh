@@ -52,7 +52,7 @@ _resolve() {  # fuzzy name -> first matching book path
 _extract() {  # epub -> a dir of content. Zip file: unzip to tmp. Exploded dir: use as-is.
   local epub="$1" d
   if [ -d "$epub" ]; then printf '%s\n' "$epub"; return 0; fi
-  d="$TMPDIR/tome-$(basename "$epub" .epub | tr -c 'A-Za-z0-9' _)"
+  d="${TMPDIR:-/tmp}/tome-$(basename "$epub" .epub | tr -c 'A-Za-z0-9' _)"
   [ -d "$d" ] || { mkdir -p "$d"; unzip -o -q "$epub" -d "$d" 2>/dev/null; }
   printf '%s\n' "$d"
 }
@@ -71,15 +71,18 @@ _pdf_text() {  # pdf -> cached layout text; pages are separated by form feeds
   printf '%s\n' "$t"
 }
 
+# GNU first: BSD rejects -c with no stdout; GNU reads -f as "file system status".
+_has_blocks() { [ "$(stat -c %b "$1" 2>/dev/null || stat -f %b "$1" 2>/dev/null || echo 0)" -gt 0 ]; }
+
 # A book is readable whether it's a .epub zip file OR an exploded .epub directory
 # (Apple Books stores them unpacked). iCloud stubs have 0 blocks and fail both.
 _readable() {
   if _is_pdf "$1"; then
-    [ "$(stat -f '%b' "$1" 2>/dev/null || echo 0)" -gt 0 ] && [ "$(head -c 4 "$1" 2>/dev/null)" = "%PDF" ]
+    _has_blocks "$1" && [ "$(head -c 4 "$1" 2>/dev/null)" = "%PDF" ]
   elif [ -d "$1" ]; then
     [ -f "$1/mimetype" ] || find "$1" \( -iname '*.xhtml' -o -iname '*.html' \) 2>/dev/null | grep -q .
   else
-    [ "$(stat -f '%b' "$1" 2>/dev/null || echo 0)" -gt 0 ] && unzip -l "$1" >/dev/null 2>&1
+    _has_blocks "$1" && unzip -l "$1" >/dev/null 2>&1
   fi
 }
 _guard() {

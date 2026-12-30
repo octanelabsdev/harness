@@ -14,6 +14,9 @@
 require "json"
 require "yaml"
 
+# With no locale set, Ruby reads as US-ASCII and raises on the "—" in review_verify.sh's messages.
+Encoding.default_external = Encoding::UTF_8
+
 def invalid(message)
   warn "spec review: #{message}"
   exit 2

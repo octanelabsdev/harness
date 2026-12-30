@@ -207,6 +207,13 @@ printf '#!/bin/sh\nbash tools/check_shipped_paths.sh && bash tools/smoke_load.sh
 chmod +x .git/hooks/pre-push
 ```
 
+**CI runs on every pull request.** GitHub Actions runs `tools/ci.sh` on Linux for each pull request and
+each push to `main` (`.github/workflows/ci.yml`). Run the same script before you push:
+
+```sh
+bash tools/ci.sh
+```
+
 **Docs ship with every change.** A change to harness behavior (`install.sh`, `hooks/`, `lib/`,
 `tools/`, `skills/`, `stacks/`, `commands/`) updates the docs that describe it in the same branch.
 `tools/check_docs.sh` (run by `tools/ci.sh`) fails a branch that changes behavior but no file under

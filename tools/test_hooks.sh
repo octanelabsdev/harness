@@ -651,6 +651,8 @@ spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 met)")"; p
 SHA="$(cd "$R" && bash "$VER" --emit-sha)"; write_art "$R" "{\"diff_sha\":\"$SHA\",\"base\":\"$(git -C "$R" rev-parse HEAD)\",\"verdict\":\"pass\",\"findings\":[]}"
 run_stop "$R" false
 [ "$RC" = 2 ] && grep -q "stale" <<< "$OUT" && ok "a spec report older than the diff -> blocks as stale" || no "spec stale: expected 2, got $RC: $OUT"
+LC_ALL=C run_stop "$R" false
+[ "$RC" = 2 ] && grep -q "stale" <<< "$OUT" && ok "a stale spec report still blocks with no UTF-8 locale" || no "spec stale, LC_ALL=C: expected 2, got $RC: $OUT"
 rm -rf "$R"
 
 # ---- review_verify.sh direct (artifact freshness + citations) ----
@@ -1799,6 +1801,10 @@ rm -rf "$R" "$GG_TMP"
 # ---- commit_gate (PreToolUse/PostToolUse) ----
 echo "commit_gate:"
 CG_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-cgtest.XXXXXX")"
+if ! command -v caffeinate > /dev/null; then   # macOS only; a test below runs the suite under it
+  mkdir "$CG_TMP/bin"; printf '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nexec "$@"\n' > "$CG_TMP/bin/caffeinate"
+  chmod +x "$CG_TMP/bin/caffeinate"; PATH="$PATH:$CG_TMP/bin"
+fi
 R="$(mkrepo "$(jq -cn '{components:{verification_gate:true},stack:{impl_dirs:["lib"],test_command:"bash t.sh"}}')")"
 cat > "$R/t.sh" <<EOF
 echo run >> "$CG_TMP/runs"
