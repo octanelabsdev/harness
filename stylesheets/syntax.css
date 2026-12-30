@@ -55,6 +55,12 @@
 /* ---- Links ---- */
 .md-typeset a { color: var(--sx-sky-ink); text-decoration-color: color-mix(in srgb, var(--sx-sky) 45%, transparent); }
 .md-typeset a:hover { color: var(--sx-sky); }
+/* The link colors are unreadable on a filled button, in both schemes. */
+.md-typeset a.md-button.md-button--primary {
+  color: var(--sx-slate-950);
+  background-color: var(--sx-sky);
+  border-color: var(--sx-sky);
+}
 
 /* ---- Signature gradient hairline under the header ---- */
 .md-header {

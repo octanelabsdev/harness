@@ -292,6 +292,33 @@
   
   
   
+    <li class="md-nav__item">
+      <a href="../you-lead/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    You lead, agent guides
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
     
     
     
@@ -306,10 +333,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
         
           
-          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="">
+          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
             
   
   
@@ -327,8 +354,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_2">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_3">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -421,10 +448,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_3" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" >
         
           
-          <label class="md-nav__link" for="__nav_3" id="__nav_3_label" tabindex="">
+          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
             
   
   
@@ -442,8 +469,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_3_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_3">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_4">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -594,10 +621,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_4" checked>
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_5" checked>
         
           
-          <label class="md-nav__link" for="__nav_4" id="__nav_4_label" tabindex="">
+          <label class="md-nav__link" for="__nav_5" id="__nav_5_label" tabindex="">
             
   
   
@@ -615,8 +642,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_4_label" aria-expanded="true">
-          <label class="md-nav__title" for="__nav_4">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_5_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_5">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -771,10 +798,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#commit-gate-commit_gate-pretooluseposttooluse-hook" class="md-nav__link">
+  <a href="#commit-gate-commit_gate-pretooluse-hook" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Commit gate (commit_gate) — PreToolUse/PostToolUse hook
+        Commit gate (commit_gate) — PreToolUse hook
       
     </span>
   </a>
@@ -1054,10 +1081,10 @@
       
         
         
-        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_6" >
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_7" >
         
           
-          <label class="md-nav__link" for="__nav_6" id="__nav_6_label" tabindex="">
+          <label class="md-nav__link" for="__nav_7" id="__nav_7_label" tabindex="">
             
   
   
@@ -1075,8 +1102,8 @@
             <span class="md-nav__icon md-icon"></span>
           </label>
         
-        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_6_label" aria-expanded="false">
-          <label class="md-nav__title" for="__nav_6">
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_7_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_7">
             <span class="md-nav__icon md-icon"></span>
             
   
@@ -1226,10 +1253,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#commit-gate-commit_gate-pretooluseposttooluse-hook" class="md-nav__link">
+  <a href="#commit-gate-commit_gate-pretooluse-hook" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Commit gate (commit_gate) — PreToolUse/PostToolUse hook
+        Commit gate (commit_gate) — PreToolUse hook
       
     </span>
   </a>
@@ -1483,12 +1510,14 @@ else, including leading zeros, is dropped, and if none are left the defaults app
 is safe to block on. It also <strong>advises</strong> (never blocks) when a UI/impl change (per <code>ui_dirs</code>) shipped
 without a change under <code>operator_test_dir</code> — i.e. no operator-journey test. It short-circuits on
 <code>stop_hook_active</code> so it can never loop. When the work in flight passes the split threshold (more than
-10 files or 400 lines against the last commit, new files included), the turn goes back to the agent
+20 files or 400 lines against the last commit, new files included, tests and generated files not), the turn goes back to the agent
 once (<strong>LARGE CHANGE</strong>): before the review, it proposes a concrete split (which files go in each PR, in
 what order) and asks you to split as proposed or continue as one change. It asks once per base commit,
 after the tests pass, and in warn mode too, because it is a question and not a guard. Answering ends it. Inert unless <code>components.verification_gate</code> is <code>true</code>. A git
 repo with no <code>harness.json</code> runs it <strong>warn-only</strong> from the detected stack preset (see
 <a href="../configuration/#no-config-the-implicit-profile">configuration.md</a>).</p>
+<p>A tree that already has a recorded pass (see the <a href="#commit-gate-commit_gate-pretooluse-hook">commit gate</a>)
+isn't tested again, so ending a turn right after a green run is quick. Any edit means a new run.</p>
 <p>A <code>test_command</code> failure <strong>blocks by default</strong>. Rolling out gradually? <code>touch .claude/.verification-warn</code>
 to downgrade to warn-only (the failure is surfaced but doesn't block). A Stop hook's <code>exit 2</code> prevents
 the stop and continues so Claude addresses the gap.</p>
@@ -1549,23 +1578,33 @@ and writes <code>.claude/.review/current.json</code>, or <code>spec.json</code> 
 the stamp beside the reviewer's transcript, in Claude Code's own folder, where the gate checks it. A
 reviewer continued with SendMessage fires it again, so each round replaces the last. It never blocks.
 Any other subagent's message is ignored.</p>
-<h3 id="commit-gate-commit_gate-pretooluseposttooluse-hook">Commit gate (<code>commit_gate</code>) — PreToolUse/PostToolUse hook<a class="headerlink" href="#commit-gate-commit_gate-pretooluseposttooluse-hook" title="Permanent link">&para;</a></h3>
+<h3 id="commit-gate-commit_gate-pretooluse-hook">Commit gate (<code>commit_gate</code>) — PreToolUse hook<a class="headerlink" href="#commit-gate-commit_gate-pretooluse-hook" title="Permanent link">&para;</a></h3>
 <p><code>git commit</code>, <code>git push</code> and <code>gh pr create</code> need a green <code>test_command</code> run on the exact tree being
 shipped. A pass is recorded against a hash of the working tree (untracked files included, ignored
 files and <code>.claude/</code> left out), so it covers that content only. Any edit afterwards needs a new run;
 writing a review or a marker under <code>.claude/</code> doesn't.</p>
-<p>A pass is recorded three ways:</p>
+<p><strong>The gate never runs the suite itself.</strong> A hook shows nothing while it works, so a suite inside it looks
+like a hang. With no pass for the tree, the gate refuses at once. The agent runs <code>test_command</code> in the
+background, tells the engineer where the log is, and retries when it exits 0. The engineer can watch
+the run or stop it.</p>
+<p>A pass is recorded two ways:</p>
 <ul>
-<li><strong>The agent runs <code>test_command</code> as a command of its own and it exits 0.</strong> A leading <code>cd</code>,
-  <code>caffeinate</code>/<code>time</code>, <code>tools/run_tests.sh … --</code> and trailing redirects are fine (<code>bin/ci &gt; $TMPDIR/ci.log 2&gt;&amp;1</code>).
-  A pipe or <code>; echo "EXIT=$?"</code> hides the exit code, so those runs are denied (below). Background and
-  interrupted runs don't count.</li>
+<li><strong>The agent runs <code>test_command</code> as a command of its own and it exits 0</strong>, in the foreground or the
+  background. A leading <code>cd</code>, <code>mise exec --</code>, <code>caffeinate</code>/<code>time</code>, <code>tools/run_tests.sh … --</code> and trailing
+  redirects are fine (<code>bin/ci &gt; $TMPDIR/ci.log 2&gt;&amp;1</code>). Keep the log outside the repo: a new file in it
+  changes the tree. A pipe or <code>; echo "EXIT=$?"</code> hides the exit code, so those runs are denied (below).</li>
 <li><strong>The verification gate's green run at Stop.</strong> A commit right after a green Stop doesn't rerun the
-  suite. The Stop gate itself still runs the suite every time.</li>
-<li><strong>The gate runs it.</strong> With no pass for the tree, the gate runs <code>test_command</code> itself, through
-  <code>tools/run_tests.sh</code> with the same timeout and lock settings as the verification gate. It allows on
-  green and records the pass. On red it denies and shows the last 40 lines of output.</li>
+  suite, and a Stop on a tree that already passed doesn't either.</li>
 </ul>
+<p><code>tools/run_tests.sh</code> records the pass, for the tree the run started on. Some green runs don't count:</p>
+<ul>
+<li>One that was stopped, or whose summaries all report 0 tests.</li>
+<li>One where a file in <code>impl_dirs</code>, <code>test_dir</code> or <code>operator_test_dir</code> changed while it ran, as an edit
+  during a background run would. The run says so in its output.</li>
+</ul>
+<p>A suite that rewrites only a lockfile or a schema dump (<code>bun.lock</code>, <code>db/schema.rb</code>) also covers the tree
+it leaves behind, so the commit doesn't need a second run. When the repo has a <code>.ruby-version</code> and mise
+has that Ruby, the run uses it, as at Stop.</p>
 <p>An agent's test run (including a background run) is rewritten to go through <code>tools/run_tests.sh</code>,
 with the configured <code>test_timeout_sec</code> and <code>test_lock_wait_sec</code>. A test run is <code>test_command</code> or a
 command that starts with one of the stack's <code>test_runners</code> (see <a href="../configuration/">configuration.md</a>),
@@ -1584,20 +1623,20 @@ run looks green. The deny shows the plain form: <code>bin/ci &gt; log 2&gt;&amp;
 long suite, then read the log. With <code>.claude/.verification-warn</code> this is a warning instead.</p>
 <p>In auto mode, Claude Code refuses to rule on a call whose input a hook changed and asks the agent to
 send it again. The agent then sends the rewritten command itself. That costs one extra round trip,
-and the gate counts the resent run like the original: green on this tree means the commit doesn't
-rerun the suite.</p>
+and the resent run counts like the original.</p>
 <p>Only commits and pushes that touch the implementation surface (<code>impl_dirs</code>) are gated. A commit counts
 when the working tree has implementation changes. A push or PR counts when HEAD differs from its
-upstream (or <code>origin/HEAD</code>, <code>origin/main</code>, <code>origin/master</code>) in <code>impl_dirs</code>. A push with uncommitted
-implementation changes checks HEAD's own tree and never runs the suite, because the working tree isn't
-what gets pushed.</p>
+upstream (or <code>origin/HEAD</code>, <code>origin/main</code>, <code>origin/master</code>) in <code>impl_dirs</code>. A push ships HEAD, so a pass
+for HEAD's own tree covers it whatever is uncommitted, such as a lockfile a commit hook rewrote. With
+uncommitted implementation changes only that pass counts.</p>
 <p>A message or note that only mentions <code>git commit</code> (in quotes or a heredoc) isn't gated, and neither is
 <code>--dry-run</code>. The gate checks the repo the command acts on: a leading <code>cd</code>, <code>git -C</code>, or the shell's
 current directory.</p>
 <p>With <code>components.review_gate</code> on, the blind review must also cover the tree being shipped:
-<code>tools/review_verify.sh</code> has to pass, as at Stop. This is checked before the suite, so a missing,
-stale or changes-requested review denies without a test run. A review stamped with its <code>base</code> stays
-fresh through the commit and the push, and any edit after it makes it stale.</p>
+<code>tools/review_verify.sh</code> has to pass, as at Stop. This is checked before the test run, so a missing,
+stale or changes-requested review is the first thing the agent hears about. A review stamped with its
+<code>base</code> stays fresh through the commit and the push, and any edit after it makes it stale. For a push, a
+review that covers HEAD counts whatever is uncommitted (<code>review_verify.sh --head</code>).</p>
 <p><strong>A commit that adds a secret is denied</strong>, whatever files it touches, whether or not there is a
 <code>test_command</code>, and with <code>verification_gate</code> off. Only <code>components.commit_gate: false</code> turns it off. The gate scans the lines the commit adds, plus untracked files that aren't ignored
 (a <code>git add -A</code> in the same command would take them). It uses <a href="https://github.com/gitleaks/gitleaks">gitleaks</a>
@@ -1645,11 +1684,10 @@ run them again. The deny shows the last 40 lines of the scanner's output. A fals
 the scanner's own ignore file (<code>config/brakeman.ignore</code>, <code>config/bundler-audit.yml</code>, …) with its reason, where
 the engineer reviews it in the diff.</p>
 <p><strong>On</strong> whenever <code>verification_gate</code> is on; set <code>components.commit_gate</code> to <code>false</code> to turn it off.
-<code>.claude/.verification-warn</code> downgrades it to a warning that never runs the suite. In warn mode every
+<code>.claude/.verification-warn</code> downgrades it to a warning. In warn mode every
 failed check is reported together (secrets, scanners, review, test run), so one old scanner finding
 can't hide a missing review. A scanner finding that was there before the change is the engineer's call:
-the agent asks before fixing it. Its PreToolUse
-timeout is 1800s, like the Stop hook's, so the gate has room to run the suite.</p>
+the agent asks before fixing it. Its timeout is 600s, for the security scanners.</p>
 <h3 id="pipeline-gate-pipeline_gate-pretooluse-and-stop-hook">Pipeline gate (<code>pipeline_gate</code>) — PreToolUse and Stop hook<a class="headerlink" href="#pipeline-gate-pipeline_gate-pretooluse-and-stop-hook" title="Permanent link">&para;</a></h3>
 <p>Before an <code>Edit</code>/<code>Write</code> to the implementation surface (<code>impl_dirs</code>), and again when a turn ends with
 implementation files changed in the working tree, it requires either:
@@ -1686,6 +1724,57 @@ the repo: <code>~</code>, <code>$HOME</code>, <code>$TMPDIR</code>, variables se
 are resolved. Anything else (<code>sed -i</code>, <code>cp</code>, an unset variable, a relative path with no <code>cd</code>, a
 heredoc fed to anything but <code>cat</code> or <code>tee</code>) stays gated. Bash denies have their own count of three,
 so a write the gate can't resolve never uses up the denies that guard file edits.</p>
+<p><strong>Plan first: the engineer decides what gets built.</strong> Once the skill is loaded, the first change to
+implementation code (<code>impl_dirs</code>) is <strong>denied</strong> until the engineer has answered. The first shell command
+that adds a dependency or generates code (<code>bundle add</code>, <code>npm install &lt;package&gt;</code>, <code>rails generate</code>,
+<code>manage.py startapp</code>) counts as that change too; installing what the project already lists doesn't. The
+agent shows a short plan and asks with AskUserQuestion:</p>
+<ol>
+<li>the choices the request leaves open (values, wording, behavior, dependencies, how data is stored, and
+   every limit by its number), each with a recommendation</li>
+<li>anything it would add that was not asked for, including what a harness checklist recommends</li>
+<li>the parts, in order, with the files in each listed and counted; a part is one working piece, with its
+   tests, that a person can review and try</li>
+<li>who builds the first part: the agent, or <a href="../you-lead/">you, with the agent guiding</a></li>
+</ol>
+<p>If you type your own answer to any of these instead of picking an option, the build still waits: the agent
+works out what your answer means for the plan and shows you before it builds. In clean-room run 9 the
+engineer turned down both options for an encryption key, and the agent designed and built a third unseen.</p>
+<p>Retrying doesn't get past the stop. Picking offered options, approving a plan in plan mode, or replying in
+chat after the refusal does, and one answer lasts the session. A chat reply always clears it, whatever it
+says, because the gate can't tell a yes from a no in free text. Reports from subagents and background
+tasks don't count. A small fix gets one question; edits outside <code>impl_dirs</code> get none. The gate can tell
+that you answered, not whether the plan was good.</p>
+<p><strong>Size stop: 20 files or 400 lines.</strong> A write that takes the uncommitted work past 20 files or 400 lines
+(new files included; tests, lockfiles, Rails schema dumps and <code>.claude/</code> not) is <strong>denied</strong> until the engineer has answered: finish the
+piece in progress and stop there for review and commit, or continue as one change. The limit is there to
+stop one-shot builds and PRs too big to review, so the agent recommends finishing the piece and never
+cutting a working one in two. Tests are recognized by the usual names and folders (<code>test/</code>, <code>spec/</code>,
+<code>*_test.*</code>, <code>*.spec.*</code> and similar), and writing one is never held for size. The count starts again at each commit, and your
+answer lasts until then. Each git worktree is measured on its own. Changes with no implementation files,
+and conflict resolution during a merge or rebase, aren't held. The <a href="#verification-gate-verification_gate-stop-hook">verification
+gate</a> uses the same limit at the end of a turn and
+doesn't ask again about a change you already answered for.</p>
+<p><strong>Commit stop: no commit of code you haven't been told about.</strong> A <code>git commit</code> is <strong>denied</strong> when an
+uncommitted file in <code>impl_dirs</code> changed after you last answered a question or typed a message. A yes to
+"fix these two bugs and commit" covers the fixes, not the commit: the agent makes them, shows you the
+result, and asks again. A command that edits files and commits in one step (<code>sed -i ... &amp;&amp; git commit</code>) is
+denied too. Changes only to tests or docs, and conflict resolution during a merge or rebase, aren't held.
+Any message you type counts, so the stop guarantees you had a chance to speak after the last change, not
+that you said yes to the commit. It works whether or not the skill is loaded.</p>
+<p><strong>You lead: the files are locked until you hand over.</strong> After you pick "You lead, agent guides", every edit
+the agent makes to a repo file is <strong>denied</strong>, subagents included, until you start a message with "you take" or
+pick "You take it". Your next message locks the files again. "You take over" ends the lock until you say
+"I'll drive". The size stop, the red-test reminder and the
+verification gate stand down while you lead; the commit gate and commit stop don't. See
+<a href="../you-lead/">You lead, agent guides</a>.</p>
+<p>The plan, size and commit stops also hold subagents, which are told to hand back to the main agent, because only it can ask.
+In headless runs (<code>claude -p</code>, the SDK) nobody can answer, so each stop refuses once, tells the agent to
+write its choices in the report, and lets the retry through. Stopping between two parts that you approved
+together is an instruction, not something the gate checks. Why: in clean-room runs 3
+to 6 the agent picked limits, timeouts and dependencies itself and reported them afterwards. In run 6 it
+wrote 30 files in 90 seconds before its first question, and the size question came after all of them.
+In run 7 one answer approved two fixes and their commit, so they were committed before anyone saw them.</p>
 <p><strong>The first shell rewrite of a repo file is refused once.</strong> After the skill is loaded, the main
 agent's first Bash command that rewrites a repo file's contents (<code>sed -i</code>, <code>perl -i</code>, a script that
 opens a file for writing, a heredoc redirected into a file) is <strong>denied</strong> once per session, telling it
@@ -1698,12 +1787,11 @@ never checked.</p>
 <p><strong>A command that reaches a remote environment waits too.</strong> Until the skill is loaded, a Bash command
 such as <code>kamal app exec</code>, <code>kamal deploy</code>, <code>fly ssh</code>, <code>heroku run</code>, <code>cap production deploy</code>,
 <code>terraform apply</code> or <code>kubectl exec</code> is <strong>denied</strong> with "Load harness:guardrails, then read
-RUNTIME.md." These commands have their own count of three denies. Read-only subcommands (<code>kamal app
-logs</code>, <code>fly status</code>, <code>kubectl get</code>, <code>terraform plan</code>) aren't gated, and neither is a command name that
+RUNTIME.md." These commands have their own count of three denies. Read-only subcommands (<code>kamal app logs</code>, <code>fly status</code>, <code>kubectl get</code>, <code>terraform plan</code>) aren't gated, and neither is a command name that
 only appears in quotes. A repo adds its own patterns or drops the defaults in <code>guardrails_gate</code> (see
 <a href="../configuration/">configuration.md</a>).</p>
 <p><strong>A red test run fires DEBUG.</strong> <code>tools/run_tests.sh</code> records the exit code of every test run the
-<a href="#commit-gate-commit_gate-pretooluseposttooluse-hook">commit gate</a> routes through it, background and
+<a href="#commit-gate-commit_gate-pretooluse-hook">commit gate</a> routes through it, background and
 redirected runs included. After a red run (or a timeout), the agent's next tool call carries a
 reminder: read <code>DEBUG.md</code>, start from the run's output (the redirect target the agent wrote, else
 <code>.git/harness-test-run.log</code>), and don't rerun unchanged. Until <code>DEBUG.md</code> is read (Read tool or a
@@ -1769,6 +1857,10 @@ item's ID with one line of evidence.</p>
 <tr>
 <td>naming existing code as the pattern to follow, or adding new behavior to existing code in its style</td>
 <td>PRECEDENT</td>
+</tr>
+<tr>
+<td>guiding while the engineer writes the code, or handed a job during it</td>
+<td>GUIDE</td>
 </tr>
 <tr>
 <td>planning/delegating, adding an abstraction/option/dependency/file, or a diff wider than the ask</td>
