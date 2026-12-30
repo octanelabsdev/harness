@@ -304,13 +304,13 @@ heredoc fed to anything but `cat` or `tee`) stays gated. Bash denies have their 
 so a write the gate can't resolve never uses up the denies that guard file edits.
 
 **Plan first: the engineer decides what gets built.** Once the skill is loaded, the first change to
-implementation code (`impl_dirs`) is **denied** until the engineer has answered. The first shell command
+implementation code (`impl_dirs`) is **denied** until the engineer has approved a plan. The first shell command
 that adds a dependency or generates code (`bundle add`, `npm install <package>`, `rails generate`,
 `manage.py startapp`) counts as that change too; installing what the project already lists doesn't. The
 agent shows a short plan and asks with AskUserQuestion:
 
-1. the choices the request leaves open (values, wording, behavior, dependencies, how data is stored, and
-   every limit by its number), each with a recommendation
+1. the choices the request leaves open (values, wording, behavior, dependencies, how data is stored, the
+   time zone of any date shown, and every limit by its number), each with a recommendation
 2. anything it would add that was not asked for, including what a harness checklist recommends
 3. the parts, in order, with the files in each listed and counted; a part is one working piece, with its
    tests, that a person can review and try
@@ -320,11 +320,19 @@ If you type your own answer to any of these instead of picking an option, the bu
 works out what your answer means for the plan and shows you before it builds. In clean-room run 9 the
 engineer turned down both options for an encryption key, and the agent designed and built a third unseen.
 
-Retrying doesn't get past the stop. Picking offered options, approving a plan in plan mode, or replying in
-chat after the refusal does, and one answer lasts the session. A chat reply always clears it, whatever it
-says, because the gate can't tell a yes from a no in free text. Reports from subagents and background
-tasks don't count. A small fix gets one question; edits outside `impl_dirs` get none. The gate can tell
-that you answered, not whether the plan was good.
+Retrying doesn't get past the stop. Three things do, and one approval lasts the session:
+
+- picking "Agent builds" or "You lead, agent guides" when the agent asks who builds, or taking the lead yourself
+  with "I'll drive"
+- approving a plan in plan mode
+- replying in chat after the refusal, whatever the reply says, because the gate can't tell a yes from a no in
+  free text
+
+An answer to any other question doesn't start the build. In clean-room run 11 the agent asked two small
+questions before its first edit, their answers counted as approval, and it built the whole feature without
+showing a plan. Reports from subagents and background tasks don't count either. A small fix gets one
+question; edits outside `impl_dirs` get none. The gate can tell that you picked who builds, not whether the
+plan was good.
 
 **Size stop: 20 files or 400 lines.** A write that takes the uncommitted work past 20 files or 400 lines
 (new files included; tests, lockfiles, Rails schema dumps and `.claude/` not) is **denied** until the engineer has answered: finish the

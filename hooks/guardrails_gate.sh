@@ -241,19 +241,26 @@ record_seen() {
   mv -f "$tmp" "$smark.seen" 2>/dev/null
 }
 
-# The engineer answered. `.decide` lasts the session. A size answer lasts until the next commit, in the
-# marker the verification gate also reads, so the same change isn't asked about twice.
+# The engineer approved the plan, which lasts the session.
+plan_settled() { : > "$smark.decide" 2>/dev/null; rm -f "$smark.decide-wait" "$smark.decide-typed" 2>/dev/null; }
+
+# The engineer answered. A size answer lasts until the next commit, in the marker the verification gate
+# also reads, so the same change isn't asked about twice.
 engineer_answered() {
   local sha tree
   record_seen
-  : > "$smark.decide" 2>/dev/null
   if [ -f "$smark.size-wait" ]; then
     while IFS=$'\t' read -r sha tree; do
       mkdir -p "$tree/.claude/.review" 2>/dev/null && printf '%s\n' "$sha" > "$tree/.claude/.review/split-advised"
     done < "$smark.size-wait"
   fi
-  rm -f "$smark.decide-wait" "$smark.decide-typed" "$smark.size-wait" 2>/dev/null
+  rm -f "$smark.size-wait" 2>/dev/null
 }
+
+# Only the plan's last question offers these, so an answer to anything else doesn't approve a plan.
+who_builds='^[[:space:]]*(agent builds|you lead)'
+who_builds_offered() { field '.tool_input.questions[]?.options[]?.label' | grep -qiE "$who_builds"; }
+who_builds_picked() { field '(.tool_response.answers? // .tool_input.answers? // {})[] | tostring' | grep -qiE "$who_builds"; }
 
 # Answers the engineer typed instead of picking an offered option, one "question -> answer" per line.
 typed_answers() {
@@ -314,17 +321,19 @@ case "$(field .hook_event_name)" in
   PostToolUse)
     [ "$tool" = AskUserQuestion ] && lead_words "$(field '(.tool_response.answers? // .tool_input.answers? // {})[] | tostring')"
     case "$tool" in
-      ExitPlanMode) engineer_answered ;;
+      ExitPlanMode) plan_settled; engineer_answered ;;
       AskUserQuestion)
         # In clean-room run 9 the engineer turned down both options for a key and typed what they wanted
         # instead. The agent designed a third and built it unseen, so a typed answer to the plan needs
-        # one more look before the build.
+        # one more look before the build. In run 11 two early questions counted as approval, and the whole
+        # feature was built with no plan shown.
         typed=$(typed_answers)
-        if [ -n "$typed" ] && [ ! -e "$smark.decide" ]; then
-          record_seen
+        engineer_answered
+        if [ -e "$smark.decide" ]; then :
+        elif [ -n "$typed" ] && { [ -s "$smark.decide-typed" ] || who_builds_offered; }; then
           printf '%s\n' "$typed" > "$smark.decide-typed" 2>/dev/null && : > "$smark.decide-wait" 2>/dev/null
-        else
-          engineer_answered
+        elif [ -z "$typed" ] && { [ -s "$smark.decide-typed" ] || who_builds_picked; }; then
+          plan_settled
         fi ;;
     esac
     lead_context PostToolUse
@@ -334,9 +343,11 @@ case "$(field .hook_event_name)" in
     field .prompt | grep -qE '<(task-notification|agent-message|teammate-message)[ >]' && exit 0
     # A reply in chat clears the plan and size stops only while one is waiting; the request itself came
     # before them. For the commit stop every message counts, because only later changes are held.
-    if [ -e "$smark.decide-wait" ] || [ -e "$smark.size-wait" ]; then engineer_answered; else record_seen; fi
+    [ -e "$smark.decide-wait" ] && plan_settled
+    engineer_answered
     rm -f "$smark.lead-open"
     lead_words "$(field .prompt | head -n 1)"
+    [ -e "$smark.lead" ] && plan_settled   # "I'll drive" picks who builds too
     lead_context UserPromptSubmit
     exit 0 ;;
 esac
@@ -461,12 +472,12 @@ engineer_stops() {
       deny "PLAN FIRST: the engineer answered part of the plan in their own words, and hasn't seen what you made of it:
 $(cat "$smark.decide-typed")
 Work out what that means for the plan, then show them the result and ask with AskUserQuestion whether to build it. For a new design, say how it works, what it costs, and what it needs at setup or deploy. Don't ask again about what they already settled. Retrying is refused again.$agent_note"
-    [ "$headless" = true ] && engineer_answered
-    deny "PLAN FIRST: no implementation edit, new dependency or generated file until the engineer has answered. Retrying is refused again. Write a short plan in your message, then ask about it with AskUserQuestion:
-1. Choices the request leaves open: values, wording, behavior, dependencies, how data is stored, and every limit by its number (lengths, expiry times, grace periods, tries). Give your recommendation for each.
+    [ "$headless" = true ] && plan_settled
+    deny "PLAN FIRST: no implementation edit, new dependency or generated file until the engineer has approved a plan. Retrying is refused again. Answers to earlier questions don't approve one: keep what they settled, and don't ask it again. Write a short plan in your message, then ask about it with AskUserQuestion:
+1. Choices the request leaves open: values, wording, behavior, dependencies, how data is stored, the time zone of any date shown, and every limit by its number (lengths, expiry times, grace periods, tries). Give your recommendation for each.
 2. Anything you would add that was not asked for, including what a harness checklist recommends.
 3. The parts, in order. A part is one working piece, with its tests, that a person can review and try. List the files in each by name and count them from that list, tests included. Aim for at most $HARNESS_REVIEW_MAX_FILES files and $HARNESS_REVIEW_MAX_LINES lines a part, not counting tests and generated files, but never cut a working piece in two to fit. A small change is one part.
-4. Who builds the part you would start with, as the go-ahead question. Start one option's label with \"Agent builds\" and another's with \"You lead, agent guides\" (the engineer writes the code in their editor and you guide). Ask again at the start of each part.
+4. Who builds the part you would start with, as the go-ahead question. Start one option's label with \"Agent builds\" and another's with \"You lead, agent guides\" (the engineer writes the code in their editor and you guide). Only an answer to this question starts the build. Ask again at the start of each part.
 Build only what the engineer confirms, one part at a time: build it, test it, have it reviewed, show it with any choice the plan didn't list, and commit once the engineer approves. Then start the next part.$agent_note"
   fi
   if [ "$writes" = true ] && past_review_limit "$rel"; then

@@ -1218,7 +1218,7 @@ denied "$OUT" && grep -q "SHELL EDIT" <<< "$OUT" && ok "with guardrails loaded, 
 OUT="$(gg_bash sh1 "$run4_write")"
 [ -z "$OUT" ] && ok "the same shell rewrite goes through the second time" || no "second shell rewrite refused: $OUT"
 run_gg sh2 Skill '{"skill":"harness:guardrails"}' > /dev/null
-TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/guardrails_gate.sh" <<< '{"session_id":"sh2","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}'
+TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/guardrails_gate.sh" <<< '{"session_id":"sh2","hook_event_name":"PostToolUse","tool_name":"AskUserQuestion","tool_response":{"answers":{"Who builds?":"Agent builds"}}}'
 for cmd in "git commit -F - <<'EOF'
 Move x -> y
 EOF" "cp app/a.rb app/b.rb" "bin/rails test > tmp/test.log 2>&1" "cat > /tmp/notes.md <<E
@@ -1242,7 +1242,11 @@ dr() { # dr <session> <tool> <input json> [agent_id] [cwd]
 dr_event() { # dr_event <session> <event json>
   TMPDIR="$GG_TMP" CLAUDE_PROJECT_DIR="$DR_R" bash "$HOOKS/guardrails_gate.sh" <<< "$(jq -c --arg s "$1" '. + {session_id:$s}' <<< "$2")"
 }
-dr_answer() { dr_event "$1" '{"hook_event_name":"PostToolUse","tool_name":"AskUserQuestion"}'; }
+dr_pick() { # dr_pick <session> <question> <picked> <other option>
+  dr_event "$1" "$(jq -nc --arg q "$2" --arg a "$3" --arg b "$4" '{hook_event_name:"PostToolUse",tool_name:"AskUserQuestion",
+    tool_input:{questions:[{question:$q,options:[{label:$a},{label:$b}]}]},tool_response:{answers:{($q):$a}}}')"
+}
+dr_answer() { dr_pick "$1" "Who builds part 1?" "Agent builds (Recommended)" "You lead, agent guides"; }
 dr_says() { dr_event "$1" "$(jq -nc --arg p "$2" '{hook_event_name:"UserPromptSubmit",prompt:$p}')"; }
 dr_write() { dr "$1" Write "$(jq -nc --arg p "${3:-$DR_R}/$2" '{file_path:$p}')" "${4:-}"; }
 stopped() { denied "$1" && grep -q "$2" <<< "$1"; }
@@ -1273,6 +1277,22 @@ dr_says d2 "yes, go"
 OUT="$(dr_write d2 app/models/user.rb)"
 [ -z "$OUT" ] && ok "a reply in chat counts as the answer" || no "held after a chat reply: $OUT"
 
+# Run 11, 2026-12-30: the agent asked about a password prompt and a glossary term before its first edit. Those
+# answers opened the build, so it never saw the refusal that says what a plan needs, and showed no plan.
+dr q1 Skill '{"skill":"harness:guardrails"}' > /dev/null
+dr_pick q1 "Which terms go in the glossary?" "Add both terms" "Leave it empty"
+OUT="$(dr_write q1 app/models/user.rb)"
+stopped "$OUT" "PLAN FIRST" && ok "an answer to some other question doesn't approve a plan nobody showed" || no "an unrelated answer opened the build: $OUT"
+dr_pick q1 "Should turning it on ask for the password?" "Ask for it" "Don't ask"
+stopped "$(dr_write q1 app/models/user.rb)" "PLAN FIRST" && ok "nor does one given after the refusal" || no "an unrelated answer after the refusal opened the build"
+stopped "$(dr q1 Bash '{"command":"bundle add rotp"}')" "PLAN FIRST" && ok "nor does it let a new gem in" || no "an unrelated answer let a gem in"
+dr_pick q1 "Who builds part 1?" "Change the plan" "Agent builds"
+stopped "$(dr_write q1 app/models/user.rb)" "PLAN FIRST" && ok "turning the plan down doesn't start the build" || no "a declined plan opened the build"
+dr_answer q1
+[ -z "$(dr_write q1 app/models/user.rb)" ] && ok "picking who builds starts it" || no "held after the engineer picked who builds"
+dr q2 Skill '{"skill":"harness:guardrails"}' > /dev/null; dr_answer q2
+[ -z "$(dr_write q2 app/models/user.rb)" ] && ok "a plan approved before the first edit isn't asked for again" || no "a plan shown up front was refused"
+
 dr d4x Skill '{"skill":"harness:guardrails"}' > /dev/null
 dr_event d4x '{"hook_event_name":"PostToolUse","tool_name":"ExitPlanMode"}'
 OUT="$(dr_write d4x app/models/user.rb)"
@@ -1282,22 +1302,25 @@ OUT="$(dr_write d4x app/models/user.rb)"
 dr_picks() { # dr_picks <session> <answers json>
   dr_event "$1" "$(jq -nc --argjson a "$2" '{hook_event_name:"PostToolUse",tool_name:"AskUserQuestion",
     tool_input:{questions:[{question:"Which key?",options:[{label:"Shared (Recommended)"},{label:"Separate"}]},
-      {question:"Which extras?",multiSelect:true,options:[{label:"Typed key"},{label:"Typed key, hidden"},{label:"Reset"}]}]},
+      {question:"Which extras?",multiSelect:true,options:[{label:"Typed key"},{label:"Typed key, hidden"},{label:"Reset"}]},
+      {question:"Who builds?",options:[{label:"Agent builds"},{label:"You lead, agent guides"}]}]},
     tool_response:{answers:$a}}')"
 }
 dr ty Skill '{"skill":"harness:guardrails"}' > /dev/null
-dr_picks ty '{"Which key?":"Neither. Find something better","Which extras?":"Reset"}'
+dr_picks ty '{"Which key?":"Neither. Find something better","Which extras?":"Reset","Who builds?":"Agent builds"}'
 OUT="$(dr_write ty app/models/user.rb)"
 stopped "$OUT" "in their own words" && grep -q "Which key? -> Neither. Find something better" <<< "$OUT" && ! grep -q "Which extras?" <<< "$OUT" \
   && ok "a typed answer to the plan is shown back before the build" || no "typed answer let through: $OUT"
 grep -q "in their own words" <<< "$(dr_write ty app/models/user.rb)" && ok "retrying doesn't get past that either" || no "typed answer: retry got through"
 grep -q "in their own words" <<< "$(dr ty Bash '{"command":"bundle add rotp"}')" && ok "nor does starting with a new gem" || no "typed answer: gem added"
+dr_picks ty '{"Which key?":"Separate, in the vault"}'
+grep -q "Which key? -> Separate, in the vault" <<< "$(dr_write ty app/models/user.rb)" && ok "a second typed answer replaces the first" || no "second typed answer not shown back"
 dr_picks ty '{"Which key?":"Separate"}'
 [ -z "$(dr_write ty app/models/user.rb)" ] && ok "once the engineer picks an option, the build starts" || no "held after a picked option"
 dr_picks ty '{"Which key?":"Actually, call it APP_KEY"}'
 [ -z "$(dr_write ty app/models/user.rb)" ] && ok "a typed answer later in the session doesn't close the plan again" || no "plan reopened mid-build"
 dr ty2 Skill '{"skill":"harness:guardrails"}' > /dev/null
-dr_picks ty2 '{"Which key?":"Shared (Recommended)","Which extras?":"Typed key, hidden, Reset"}'
+dr_picks ty2 '{"Which key?":"Shared (Recommended)","Which extras?":"Typed key, hidden, Reset","Who builds?":"Agent builds"}'
 [ -z "$(dr_write ty2 app/models/user.rb)" ] && ok "several picked options aren't a typed answer" || no "multi-select read as typed"
 dr ty3 Skill '{"skill":"harness:guardrails"}' > /dev/null
 dr_picks ty3 '{"Which extras?":"Reset, and a QR code"}'
@@ -1360,7 +1383,7 @@ OUT="$(dr sz Bash '{"command":"git add -A && git commit -m \"Part 1\""}')"
 stopped "$OUT" "COMMIT STOP" && ok "a part built since the last answer isn't committed unseen" || no "unseen part committed: $OUT"
 OUT="$(dr sz Bash '{"command":"bin/rails g migration AddX"}')"
 stopped "$OUT" "SIZE STOP" && ok "a generator is held at the limit" || no "generator passed: $OUT"
-dr_answer sz
+dr_pick sz "How should I go on?" "Finish, then stop" "Stop here"
 OUT="$(dr_write sz app/models/m21.rb)"
 [ -z "$OUT" ] && ok "after the engineer answers, the build goes on" || no "held after the answer: $OUT"
 [ "$(cat "$DR_R/.claude/.review/split-advised")" = "$(git -C "$DR_R" rev-parse HEAD)" ] \
@@ -1462,6 +1485,8 @@ jq -e '.hookSpecificOutput.hookEventName == "PostToolUse" and (.hookSpecificOutp
   && ok "picking the lead tells the agent the files are locked and how to guide" || no "lead context: $OUT"
 for f in app/x.rb test/x_test.rb docs/x.md; do locked "$(dr_write ld $f)" && ok "you lead: the agent can't write $f" || no "locked file written: $f"; done
 locked "$(dr_write ld app/x.rb "$DR_R" subL)" && grep -q "hand this back" <<< "$(dr_write ld app/x.rb "$DR_R" subL)" && ok "nor can a subagent" || no "subagent wrote while the engineer leads"
+dr ldw Skill '{"skill":"harness:guardrails"}' > /dev/null; dr_says ldw "I'll drive" > /dev/null; dr_says ldw "you take the tests" > /dev/null
+[ -z "$(dr_write ldw app/x.rb)" ] && ok "a job handed over by an engineer who took the lead in words doesn't wait for a plan" || no "handed-over job held for a plan"
 locked "$(dr_write ldnew app/x.rb)" && no "another session is locked too" || ok "another session isn't affected"
 for c in "sed -i s/a/b/ app/user.rb" "echo x > app/x.rb" "bundle add rotp" "git checkout -- app" "git reset --hard" "git stash" "rm app/x.rb"; do
   locked "$(ld_bash ld "$c")" && ok "nor from the shell: $c" || no "shell write while the engineer leads: $c"

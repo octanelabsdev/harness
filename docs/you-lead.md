@@ -50,6 +50,9 @@ Before it builds anything, the agent shows you a plan and asks who builds the fi
 - **Agent builds:** the agent writes the code and shows you the result.
 - **You lead, agent guides:** you write it. The files lock as soon as you pick this.
 
+Answering the agent's other questions doesn't start the build. Picking one of these does, and so does
+[approving the plan another way](components.md#guardrails-gate-guardrails_gate-pretooluse-hook).
+
 You choose again for each part, so you can lead the one you care about and leave the rest to the agent. If
 the agent didn't ask, start a message with "I'll drive".
 
