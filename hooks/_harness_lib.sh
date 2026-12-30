@@ -277,24 +277,21 @@ harness_expand_home() {
   s="${s//\$\{HOME\}/$HOME}"; printf '%s' "${s//\$HOME/$HOME}"
 }
 
-# The repo the command acts on: a leading `cd <dir>`, else `git -C <dir>`, else the shell's cwd.
-harness_command_dir() { # harness_command_dir <command> <cwd>
-  local cwd="$2" d="" cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
-  local gc_re='git[[:space:]]+-C[[:space:]]+("[^"]*"|[^[:space:];&|]+)'
-  if [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(harness_expand_home "${BASH_REMATCH[1]}"); fi
-  case "$d" in "") printf '%s' "$cwd" ;; /*) printf '%s' "$d" ;; *) printf '%s' "$cwd/$d" ;; esac
+harness_ship() { # harness_ship <command> -> "<commit|push><TAB><dir>", or nothing
+  [[ "$1" == *git* || "$1" == *gh* ]] || return 0
+  printf '%s\n' "$1" | LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/ship_command.awk"
 }
 
-# commit, push (git push or gh pr create), or nothing. Heredoc bodies and quoted strings are dropped
-# first, so a commit message or a note that mentions `git push` doesn't count.
-harness_ship_kind() { # harness_ship_kind <command>
-  local s git_re='(^|[;&|(]|[[:space:]])git([[:space:]]+-[Cc][[:space:]]+[^[:space:]]+)*[[:space:]]+'
-  s=$(printf '%s\n' "$1" | awk -v q="'" '
-    d != "" { line = $0; sub(/^\t+/, "", line); if (line == d) d = ""; next }
-    { print; if (match($0, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*")) { d = substr($0, RSTART, RLENGTH); gsub("^<<-?[ \t]*[\"" q "]?", "", d) } }' |
-    sed -E "s/'[^']*'//g; s/\"[^\"]*\"//g")
-  [[ "$s" == *--dry-run* ]] && return 0
-  if printf '%s' "$s" | grep -qE "${git_re}commit([[:space:]]|$)"; then echo commit
-  elif printf '%s' "$s" | grep -qE "${git_re}push([[:space:]]|$)|(^|[;&|(]|[[:space:]])gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)"; then echo push
-  fi
+# commit, push (git push or gh pr create), or nothing.
+harness_ship_kind() { local s; s=$(harness_ship "$1"); printf '%s' "${s%%$'\t'*}"; } # harness_ship_kind <command>
+
+# The directory the command acts on. For a commit or push, the one it ships from, or the shell's cwd when
+# that can't be read (`git -C "$D" commit`). For the rest, a leading `cd <dir>`, else `git -C <dir>`.
+harness_command_dir() { # harness_command_dir <command> <cwd>
+  local cwd="$2" d="" ship cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
+  local gc_re='git[[:space:]]+-C[[:space:]]+("[^"]*"|[^[:space:];&|]+)'
+  ship=$(harness_ship "$1")
+  if [ -n "$ship" ]; then d=$(harness_expand_home "${ship#*$'\t'}"); [[ "$d" == *'$'* ]] && d=""
+  elif [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(harness_expand_home "${BASH_REMATCH[1]}"); fi
+  case "$d" in "") printf '%s' "$cwd" ;; /*) printf '%s' "$d" ;; *) printf '%s' "$cwd/$d" ;; esac
 }

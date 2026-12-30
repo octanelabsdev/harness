@@ -1449,6 +1449,10 @@ OUT="$(dr sz Bash '{"command":"sed -i s/a/b/ app/models/m1.rb"}' "" "$DR_W")"
 [ -n "$OUT" ] && ok "a shell rewrite in the oversized worktree is refused" || no "shell rewrite passed in the worktree"
 git -C "$DR_R" worktree remove --force "$DR_W"
 
+# Spellings an outside review and past sessions used, which a regex over the text let past every commit check.
+OTHER_SPELLINGS=('bash -c "git commit -am x"' '/usr/bin/git commit -am x' 'git --no-pager commit -am x'
+  'git commit -am x; ls --dry-run' "echo \"don't\"; git commit -am \"it's\"" $'bash <<\'EOF\'\ngit commit -am x\nEOF')
+
 # Run 7, 2026-12-24: one yes covered two fixes and their commit, so the fixes went in unseen.
 dr_reset
 commit='{"command":"git add -A && git commit -q -F - <<'"'E'"'\nAdd limits\nE"}'
@@ -1467,6 +1471,10 @@ OUT="$(dr_commit cs)"
 printf 'b\n' > "$DR_R/app/user.rb"
 stopped "$(dr_commit cs)" "COMMIT STOP" && ok "a fix made after the yes needs its own yes" || no "the old yes covered a later fix"
 stopped "$(dr_commit cs "$commit" sub2)" "hand this back" && ok "nor can a subagent commit it" || no "subagent committed unseen code"
+for c in "${OTHER_SPELLINGS[@]}"; do
+  stopped "$(dr_commit cs "$(jq -nc --arg c "$c" '{command:$c}')")" "COMMIT STOP" \
+    && ok "unseen code is held however the commit is spelled: ${c//$'\n'/\\n}" || no "unseen code committed: $c"
+done
 dr_says cs "looks good, commit it"
 [ -z "$(dr_commit cs)" ] && ok "a reply in chat approves the commit" || no "commit held after a chat reply"
 printf 'x\n' > "$DR_R/test/user_test.rb"; printf 'x\n' > "$DR_R/docs/user.md"
@@ -1980,10 +1988,54 @@ res="$(cd "$NR" && bash "$HERE/run_tests.sh" --timeout 1 -- sleep 5 > /dev/null 
 [[ "$res" == 4$'\t'*$'\t''sleep 5' ]] && ok "a run killed at its timeout is recorded as exit 4" || no "timeout not recorded: [$res]"
 rm -rf "$SR" "$PR" "$NR"
 
+printf 'v13\n' > "$R/lib/a.rb"
 for c in 'echo "git commit -am x"' 'git commit --dry-run -a' 'git log --oneline -3'; do
   OUT="$(run_cg PreToolUse "$c")"
   [ -z "$OUT" ] && ok "not a commit or push: $c" || no "gated a non-ship command: $c"
 done
+for c in "${OTHER_SPELLINGS[@]}"; do
+  denied "$(run_cg PreToolUse "$c")" && ok "an untested commit is refused however it is spelled: ${c//$'\n'/\\n}" || no "untested commit let through: $c"
+done
+git -C "$R" checkout -q -- lib/a.rb
+
+ships() { # ships <"kind dir" or ""> <command>: what the command ships and from where, run in /w
+  local k got; k="$(. "$HOOKS/_harness_lib.sh"; harness_ship_kind "$2")"
+  got="${k:+$k $(. "$HOOKS/_harness_lib.sh"; harness_command_dir "$2" /w)}"
+  [ "$got" = "$1" ] && ok "ships [${1:-nothing}]: ${2//$'\n'/\\n}" || no "ships: want [$1], got [$got]: ${2//$'\n'/\\n}"
+}
+ships 'commit /w' "sh -lc 'git commit -am x'"
+ships 'commit /w' 'git commit -am x -- --dry-run'
+ships 'commit /w' 'git commit -m "--dry-run"'
+ships 'commit /a b' 'git -C "/a b" commit -am x'
+ships 'commit /a' 'git --no-pager -C /a commit -am x'
+ships 'commit /a' 'bash -c "cd /a && git commit -am x"'
+ships 'commit /w/sub' 'make && cd sub && git commit -am x'
+ships 'commit /w' '(cd /a && make); git commit -am x'
+ships "commit $HOME/p" 'cd "$HOME/p" && git commit -am x'
+ships 'commit /w' 'git -C "$D" commit -am x'
+ships 'commit /w' $'git \\\n  commit -am x'
+ships 'commit /w' '"git" "commit" -am x'
+ships 'commit /w' 'env X=1 git -c user.name="A B" commit -am x'
+ships 'commit /w' 'git 2>/dev/null commit -am x'
+ships 'commit /w' 'eval "git commit -am x"'
+ships 'commit /w' 'echo "$(git commit -am x)"'
+ships 'commit /w' 'x=`git commit -am x`'
+ships 'commit /w' 'GIT=git; $GIT commit -am x'
+ships 'commit /w' 'S=commit; git $S -am x'
+ships 'commit /w' 'bash <<< "git commit -am x"'
+ships 'commit /w' $'# don\'t stop here\ngit commit -am x'
+ships 'commit /w' $'echo $((1<<n))\ngit commit -am x'
+ships 'commit /w' $'git commit -m "$(cat <<\'EOF\'\nDon\'t (yet): "git push"\nbody )\nEOF\n)"'
+ships 'commit /w' 'git push && git commit -am x'
+ships 'push /w' 'git --no-pager push'
+ships 'push /w' 'gh -R o/r pr create --fill'
+ships 'push /a' 'cd /a && gh pr new --fill'
+ships 'push /w' $'gh pr create --body "$(cat <<\'EOF\'\nRun git commit\nEOF\n)"'
+ships '' 'git push --dry-run 2>&1 | tail'
+ships '' 'git log --grep "git commit"'
+ships '' 'git stash push'
+ships '' 'rg "git commit" docs # git commit'
+ships '' $'cat > n.md <<EOF\ngit commit\nEOF'
 cg_pre="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | test("commit_gate")) | .timeout][0] // empty' "$HOOKS/hooks.json")"
 [ "$cg_pre" = 600 ] && ok "hooks.json routes Bash PreToolUse to the gate, with room for the security scanners" || no "commit_gate routing: pre timeout=$cg_pre"
 rm -rf "$R" "$CG_TMP"
@@ -2018,6 +2070,12 @@ for p in "${scanners[@]}"; do
   [ -z "$OUT" ] && ok "($via) a line marked gitleaks:allow passes" || no "($via) gitleaks:allow refused: $OUT"
   git -C "$SR" checkout -q -- docs/a.md
 done
+printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
+for c in "${OTHER_SPELLINGS[@]}"; do
+  OUT="$(run_sk "${scanners[0]}" "$c")"
+  denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ok "a secret is refused however the commit is spelled: ${c//$'\n'/\\n}" || no "secret let through: $c -> $OUT"
+done
+git -C "$SR" checkout -q -- docs/a.md
 printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"; git -C "$SR" commit -qam fixture
 sed -i.bak '/gitleaks:allow/d' "$SR/docs/a.md"; rm -f "$SR/docs/a.md.bak"
 OUT="$(run_sk "${scanners[0]}" 'git commit -am "remove the token"')"
