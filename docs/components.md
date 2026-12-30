@@ -223,9 +223,17 @@ upstream (or `origin/HEAD`, `origin/main`, `origin/master`) in `impl_dirs`. A pu
 for HEAD's own tree covers it whatever is uncommitted, such as a lockfile a commit hook rewrote. With
 uncommitted implementation changes only that pass counts.
 
-A message or note that only mentions `git commit` (in quotes or a heredoc) isn't gated, and neither is
-`--dry-run`. The gate checks the repo the command acts on: a leading `cd`, `git -C`, or the shell's
-current directory.
+The gate reads the command the way the shell does (`hooks/ship_command.awk`), so the spelling doesn't
+matter: `/usr/bin/git commit`, `git --no-pager commit`, `bash -c "git commit"` and a `bash <<EOF` script
+are all commits, and so is a git command it can't read, such as `git $x`. A message, comment or note that
+only mentions `git commit` isn't gated, and neither is a commit or push with its own `--dry-run`. The gate
+checks the repo the command acts on, following `cd` and `git -C`. When it can't read that directory
+(`git -C "$D" commit`), it checks the current one. The commit stop and the secret check read commands the
+same way.
+
+It sees only the command itself. A commit made inside a script file, another program or a git alias
+(`bash release.sh`, `python -c ...`, `git ci`) isn't recognized. When one command commits in several
+repos, only the first is checked.
 
 With `components.review_gate` on, the blind review must also cover the tree being shipped:
 `tools/review_verify.sh` has to pass, as at Stop. This is checked before the test run, so a missing,
