@@ -69,7 +69,7 @@ secret_hits() {
   changed_files | while IFS= read -r f; do
     [ -f "$repo/$f" ] || continue
     if git -C "$repo" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
-      git -C "$repo" diff --no-color -U0 "$base" -- "$f" | sed -n '/^+++ /d; s/^+//p'
+      git -C "$repo" diff --no-textconv --no-color -U0 "$base" -- "$f" | sed -n '/^+++ /d; s/^+//p'
     else cat "$repo/$f"; fi | grep -v 'gitleaks:allow' | scan_secrets | sed "s|^|  $f: |"
   done
 }

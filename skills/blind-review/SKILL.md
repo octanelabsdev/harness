@@ -27,8 +27,10 @@ and writes `.claude/.review/current.json` (or `spec.json` for a report with `cri
 1. **Pin the diff's identity.** From the repo root, run
    `bash ${CLAUDE_PLUGIN_ROOT}/tools/review_verify.sh --emit-sha` to get the canonical `diff_sha` for the
    current tree and `bash ${CLAUDE_PLUGIN_ROOT}/tools/review_verify.sh --emit-base` to get the `base`
-   commit it is measured against, and capture the diff itself (`git diff HEAD` plus untracked files,
-   excluding `.claude/`).
+   commit it is measured against. Save the diff itself to a file outside the repo with
+   `bash ${CLAUDE_PLUGIN_ROOT}/tools/review_verify.sh --emit-diff > <file>`. Never use a plain `git diff`
+   for this: in a Rails app it can decrypt `config/credentials*.yml.enc`, and the keys then stay in the
+   reviewer's transcript. Tell the reviewer to read the diff from that file and not to decrypt anything.
 2. **Delegate to the configured reviewer, BLIND.** Spawn your project's reviewer agent (Rails ->
    `dhh-code-reviewer`; with none in `.claude/agents/`, a general-purpose subagent) in a fresh context and hand it ONLY: the diff, the review rules / failure
    catalog, and the instruction to review blind. Do NOT pass the story, the card, the conversation, the

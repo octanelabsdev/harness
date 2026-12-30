@@ -126,6 +126,10 @@ reviewer's transcript, its `diff_sha` matches the current tree, and every findin
 it. A missing or stale artifact **blocks**; `verdict: changes-requested` ends the turn for the engineer (below); `.claude/.verification-warn`
 downgrades it.
 
+The reviewer's diff comes from `tools/review_verify.sh --emit-diff`, which leaves encrypted files encrypted.
+A plain `git diff` in a Rails app can decrypt `config/credentials.yml.enc`, and the keys would then sit in
+the reviewer's transcript. If a review before this fix covered a credentials change, replace those keys.
+
 **Spec review.** When `.claude/current-story.yaml` exists, the review layer also wants a second,
 separate report, `.claude/.review/spec.json`. A fresh blind reviewer sees only the diff and the card's
 acceptance criteria. It answers each criterion `met`, naming its evidence (a diff line or a test), or
@@ -235,7 +239,8 @@ review that covers HEAD counts whatever is uncommitted (`review_verify.sh --head
 when it is installed, and the repo's `.gitleaks.toml` if there is one. Without gitleaks it checks a
 short list: private key headers, AWS access keys, GitHub tokens, Stripe live keys and Slack tokens.
 The deny names the file and the kind of secret, never the secret itself. A line with a
-`gitleaks:allow` comment is skipped, for test fixtures. Removing a secret isn't blocked, but a secret
+`gitleaks:allow` comment is skipped, for test fixtures. A key inside an encrypted file, such as Rails
+credentials, isn't flagged: the gate reads the file as it is committed. Removing a secret isn't blocked, but a secret
 that was ever pushed has to be rotated as well.
 
 **A commit that fails the stack's security scanner is denied.** The gate runs a scanner only when the
