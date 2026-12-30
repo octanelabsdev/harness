@@ -21,8 +21,10 @@ work. Your files are locked to it until you hand something over.
 | **Hand over a job** | Start a message with **"you take"**: "you take the tests", "ok, you take the migration" |
 | **Accept the agent's offer** | Pick **"You take it"** in the question box |
 | **Take the files back** | Send any message. You don't need a special phrase |
-| **Hand over the rest of the part** | Start a message with **"you take over"**. The files stay open to the agent until you say otherwise |
-| **Lead again** | Start a message with **"I'll drive"**. The files lock |
+| **Hand over the rest of the part** | Start a message with **"you take over"** or **"you drive"**. The files stay open to the agent until you say otherwise |
+| **Lead again** | Start a message with **"I'll drive"**, **"I'll take over"** or **"my turn"**. The files lock |
+
+A short notice tells you who has the files each time that changes. No notice means nothing changed.
 
 After a job, the agent gives the files back and lists every file it touched. If your message
 arrives partway through, it stops editing and tells you what is done and what isn't.

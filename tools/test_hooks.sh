@@ -1490,12 +1490,24 @@ OUT="$(dr_says ld "you take over from here, i'll let you know when I want to dri
 grep -q "AGENT BUILDS" <<< "$OUT" && [ -z "$(dr_write ld app/x.rb)" ] && ok "\"you take over\" gives the agent the rest of the part" || no "take over: $OUT"
 OUT="$(dr_says ld "why does it reset?")"
 [ -z "$OUT" ] && [ -z "$(dr_write ld app/x.rb)" ] && ok "a question doesn't lock the files after \"you take over\"" || no "locked after a take over: $OUT"
-for m in "I'll drive" "ok, I’ll take over again" "let me drive"; do
+for m in "I'll drive" "ok, I’ll take over again" "let me drive" "I'll take back over" "I'll take it back" "I’ll take it from here" "I'm taking over" "im driving" "my turn"; do
   ld_pick ld "Agent builds" > /dev/null; OUT="$(dr_says ld "$m")"
   grep -q "locked to you" <<< "$OUT" && locked "$(dr_write ld app/x.rb)" && ok "takes the lead back: $m" || no "still open: $m: $OUT"
 done
-ld_pick ld "Agent builds" > /dev/null; dr_says ld "should I drive or you?" > /dev/null
-[ -z "$(dr_write ld app/x.rb)" ] && ok "a question about driving doesn't take the lead" || no "a question took the lead"
+for m in "you drive" "you drive until I say" "ok, take over" "you can take over" "you take it from here"; do
+  dr_says ld "I'll drive" > /dev/null; dr_says ld "$m" > /dev/null; dr_says ld "thanks" > /dev/null
+  [ -z "$(dr_write ld app/x.rb)" ] && ok "hands over the rest: $m" || no "locked again after: $m"
+done
+for m in "should I drive or you?" "I'll take a look at it" "I'll take the first option" "I'm taking notes"; do
+  ld_pick ld "Agent builds" > /dev/null; dr_says ld "$m" > /dev/null
+  [ -z "$(dr_write ld app/x.rb)" ] && ok "doesn't take the lead: $m" || no "took the lead: $m"
+done
+ld_told() { jq -r '.systemMessage // empty' <<< "$1"; }
+grep -q "^You have the files" <<< "$(ld_told "$(dr_says ld "I'll lead")")" && ok "the engineer is told they have the files" || no "no notice on taking the lead"
+[ -z "$(ld_told "$(dr_says ld "next")")" ] && ok "and isn't told again while nothing changes" || no "notice repeated"
+grep -q "for this job" <<< "$(ld_told "$(dr_says ld "you take the tests")")" && ok "a handover says it lasts one job" || no "no notice on a handover"
+grep -q "^You have the files" <<< "$(ld_told "$(dr_says ld "next")")" && ok "and the engineer is told when the files are back" || no "no notice on the lock"
+grep -q "^The agent has the files\. " <<< "$(ld_told "$(dr_says ld "you drive")")" && ok "handing over the rest says how to take it back" || no "no notice on a take over"
 dr_says ld "I'll lead" > /dev/null
 for c in "mkdir -p $GG_TMP/try && git ls-files -co --exclude-standard | tar c -T - | tar x -C $GG_TMP/try" "cd $GG_TMP/try && bin/rails runner ../t.rb 2>&1 | head -5"; do
   [ -z "$(ld_bash ld "$c")" ] && ok "the agent can try code in a scratch copy: ${c%% *}" || no "scratch copy refused: $(ld_bash ld "$c")"
@@ -1516,6 +1528,7 @@ locked "$(dr_write ld app/x.rb)" && ok "the engineer's own commit doesn't end th
 printf 'y\n' > "$DR_R/app/late.rb"; dr_says ld "commit it" > /dev/null
 ld_bash ld "git commit -qam part" > /dev/null; git -C "$DR_R" commit -qam part
 [ -z "$(dr_write ld app/x.rb)" ] && ok "once the agent's commit lands, leading ends" || no "still locked after the part's commit"
+grep -q "^The agent has the files\. " <<< "$(ld_told "$(dr_says ld "next part")")" && ok "and the engineer is told" || no "no notice when leading ended at the commit"
 git -C "$DR_R" reset -q --hard HEAD~2; dr_reset
 
 LD_R="$(mkrepo "$(printf "$VBASE" "false")")"; git -C "$LD_R" add -A; git -C "$LD_R" commit -qm base; printf 'x = 1\n' > "$LD_R/lib/a.rb"
