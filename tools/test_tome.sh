@@ -7,7 +7,7 @@ ok() { printf '  ✔ %s\n' "$1"; pass=$((pass+1)); }
 no() { printf '  ✘ %s\n' "$1" >&2; fail=$((fail+1)); }
 
 ROOT="$(mktemp -d "${TMPDIR:-/tmp}/harness-tometest.XXXXXX")"
-trap 'rm -rf "$ROOT"' EXIT
+trap 'rm -rf "$ROOT" "/tmp/tome-Unset_$$_"' EXIT
 SHELF="$ROOT/shelf"; mkdir -p "$SHELF" "$ROOT/home" "$ROOT/tmp"
 
 # A fixed HOME keeps the real fallback shelves out of the results.
@@ -59,6 +59,13 @@ echo "tome (epub):"
 out="$(tome list)"; [[ "$out" == *"Ruby Notes.epub"* ]] && ok "list shows the epub" || no "list misses the epub: $out"
 out="$(tome search ruby "chunk of code")"; [[ "$out" == *"attach to a method call"* ]] && ok "epub search finds text" || no "epub search: $out"
 out="$(tome chapter ruby Blocks)"; [[ "$out" == *"chunk of code"* ]] && ok "epub chapter prints the section" || no "epub chapter: $out"
+if mkdir "/tmp/tome-Unset_$$_" 2>/dev/null && rmdir "/tmp/tome-Unset_$$_"; then
+  cp "$SHELF/Ruby Notes.epub" "$SHELF/Unset $$.epub"
+  out="$(env -u TMPDIR HOME="$ROOT/home" TOMES_DIR="$SHELF" bash "$HERE/tome.sh" search "unset $$" "chunk of code" 2>&1)"
+  [[ "$out" == *"attach to a method call"* ]] && ok "epub search works with TMPDIR unset" || no "epub search without TMPDIR: $out"
+else
+  echo "  - SKIP the unset-TMPDIR test: /tmp isn't writable here"
+fi
 
 echo "tome (pdf):"
 out="$(tome list)"; [[ "$out" == *"Modeling Book.pdf"* && "$out" != *"Modeling Book.pdf  [not downloaded]"* ]] \
@@ -81,7 +88,9 @@ else
   echo "  - SKIP pdf text tests: pdftotext not installed"
 fi
 
-out="$(PATH=/usr/bin:/bin tome search modeling "one name")"; rc=$?
+# Only the tools this path needs: on Linux pdftotext itself lives in /usr/bin.
+mkdir "$ROOT/bin"; for c in bash find sort head stat; do ln -s "$(command -v "$c")" "$ROOT/bin/$c"; done
+out="$(PATH="$ROOT/bin" tome search modeling "one name")"; rc=$?
 [ "$rc" = 4 ] && [[ "$out" == *"brew install poppler"* ]] && ok "no pdftotext -> exit 4 with install hint" || no "no pdftotext rc=$rc: $out"
 
 echo
