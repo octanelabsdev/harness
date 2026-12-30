@@ -8,6 +8,7 @@
 # Modes:
 #   review_verify.sh --emit-sha          print sha256 of the reviewed diff (the tree vs HEAD). The review
 #                                        stamps it into the artifact as diff_sha.
+#   review_verify.sh --emit-diff         print that diff, for the reviewer. Encrypted files stay encrypted.
 #   review_verify.sh --emit-base         print the full sha of HEAD. The review stamps it as base.
 #   review_verify.sh --extract           read a reviewer's report on stdin, print the review it carries
 #                                        (exit 1 if it carries none). Used by hooks/review_record.sh.
@@ -37,26 +38,29 @@ at_head=""; [ "${1:-}" = --head ] && { at_head=1; shift; }
 # .claude/ is excluded from every rendering — it holds config + markers, including this review artifact
 # itself; including it would make writing the review change the very diff the review records.
 
+# Rails sets git up to decrypt config/credentials*.yml.enc in a diff, which would hand a reviewer the keys.
+raw_diff() { git diff --no-textconv "$@"; }
+
 # Legacy rendering: tracked changes vs HEAD, then untracked files as add-diffs (no index mutation).
 uncommitted_diff() {
-  git diff HEAD -- . ':(exclude).claude'
+  raw_diff HEAD -- . ':(exclude).claude'
   local f
   while IFS= read -r f; do
-    [ -n "$f" ] && git diff --no-index -- /dev/null "$f" 2>/dev/null
+    [ -n "$f" ] && raw_diff --no-index -- /dev/null "$f" 2>/dev/null
   done < <(git ls-files --others --exclude-standard -- . ':(exclude).claude')
 }
 
 # base_diff <commit> — the tree vs base, rendered the same whether the changes are committed or not.
 base_diff() {
   if [ -n "$at_head" ]; then
-    git diff --no-renames --diff-filter=a "$1" HEAD -- . ':(exclude).claude'
-    git diff --no-renames --diff-filter=A "$1" HEAD -- . ':(exclude).claude'
+    raw_diff --no-renames --diff-filter=a "$1" HEAD -- . ':(exclude).claude'
+    raw_diff --no-renames --diff-filter=A "$1" HEAD -- . ':(exclude).claude'
     return
   fi
-  git diff --no-renames --diff-filter=a "$1" -- . ':(exclude).claude'
+  raw_diff --no-renames --diff-filter=a "$1" -- . ':(exclude).claude'
   local f
   while IFS= read -r -d '' f; do
-    git diff --no-index -- /dev/null "$f" 2>/dev/null
+    raw_diff --no-index -- /dev/null "$f" 2>/dev/null
   done < <({ git diff -z --name-only --no-renames --diff-filter=A "$1" -- . ':(exclude).claude'
              git ls-files -z --others --exclude-standard -- . ':(exclude).claude'; } | LC_ALL=C sort -zu)
 }
@@ -74,6 +78,7 @@ def canon: {verdict, findings} + (if has("criteria") then {criteria} else {} end
 
 case "${1:-}" in
   --emit-sha)  BASE="$(git rev-parse --verify HEAD)" || exit 2; diff_sha; exit 0 ;;
+  --emit-diff) BASE="$(git rev-parse --verify HEAD)" || exit 2; reviewed_diff; exit 0 ;;
   --emit-base) git rev-parse --verify HEAD; exit $? ;;
   --extract)   out="$(jq -Rs -cS "$REVIEW_JQ extract | canon")" && [ -n "$out" ] || exit 1; printf '%s\n' "$out"; exit 0 ;;
 esac

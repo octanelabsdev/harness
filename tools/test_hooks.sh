@@ -705,6 +705,30 @@ verify "$R"; rc=$?
   && ok "committed review: finding citing an unchanged line still rejected" || no "base antifake: expected 2 + citation error, got $rc: $VOUT"
 rm -rf "$R"
 
+# Rails sets git up to decrypt credentials in a diff; run 12's reviewers got the app's keys that way (rot13 stands in).
+rot13() { tr 'A-Za-z' 'N-ZA-Mn-za-m'; }
+decrypting_diffs() { # decrypting_diffs <repo> <path pattern>
+  printf '%s diff=creds\n' "$2" > "$1/.gitattributes"
+  git -C "$1" config diff.creds.textconv "tr 'A-Za-z' 'N-ZA-Mn-za-m' <"
+}
+setup_committed_repo
+decrypting_diffs "$R" '*.enc'
+echo 'api_key: oldsecret' | rot13 > "$R/lib/app.enc"; git -C "$R" add lib/app.enc .gitattributes; git -C "$R" commit -qm creds -- lib/app.enc .gitattributes
+echo 'api_key: hunter' | rot13 > "$R/lib/app.enc"; echo 'api_key: swordfish' | rot13 > "$R/lib/new.enc"
+git -C "$R" diff | grep -q hunter || no "the fixture doesn't decrypt in a plain git diff"
+OUT="$(cd "$R" && bash "$VER" --emit-diff 2>&1)"; rc=$?
+[ "$rc" = 0 ] && grep -q '^+v = 90$' <<< "$OUT" && grep -q '^+x = 1$' <<< "$OUT" && grep -q '^+z = 1$' <<< "$OUT" \
+  && ok "--emit-diff gives the reviewer edited, staged and untracked files" || no "--emit-diff: rc=$rc $OUT"
+grep -q 'lib/app.enc' <<< "$OUT" && grep -q 'lib/new.enc' <<< "$OUT" && ! grep -qE 'hunter|oldsecret|swordfish' <<< "$OUT" \
+  && ok "--emit-diff shows encrypted files changed, never decrypted" || no "--emit-diff on encrypted files: $OUT"
+SHA="$(cd "$R" && bash "$VER" --emit-sha)"
+[ "$(cd "$R" && bash "$VER" --emit-diff | { command -v shasum >/dev/null && shasum -a 256 || sha256sum; } | cut -d' ' -f1)" = "$SHA" ] \
+  && ok "the reviewer's diff is the one diff_sha pins" || no "--emit-diff doesn't hash to --emit-sha"
+git -C "$R" config diff.creds.textconv false
+[ "$(cd "$R" && bash "$VER" --emit-sha 2>&1)" = "$SHA" ] \
+  && ok "a decrypt command that fails doesn't cut the reviewed diff short" || no "diff_sha depends on the decrypt command"
+rm -rf "$R"
+
 # A symbolic base moves with the branch, so it cannot pin a review: treated as legacy, stale once committed.
 setup_committed_repo
 write_art "$R" "{\"base\":\"HEAD\",\"diff_sha\":\"$SHA\",\"verdict\":\"pass\",\"findings\":[]}"
@@ -1998,6 +2022,12 @@ printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"; git -C "$S
 sed -i.bak '/gitleaks:allow/d' "$SR/docs/a.md"; rm -f "$SR/docs/a.md.bak"
 OUT="$(run_sk "${scanners[0]}" 'git commit -am "remove the token"')"
 [ -z "$OUT" ] && ok "a commit that removes a secret isn't refused" || no "removal refused: $OUT"
+git -C "$SR" checkout -q -- docs/a.md; decrypting_diffs "$SR" '*.enc'
+echo 'none' | rot13 > "$SR/docs/creds.enc"; git -C "$SR" add -A; git -C "$SR" commit -qm creds
+echo "token = \"$token\"" | rot13 > "$SR/docs/creds.enc"
+OUT="$(run_sk "${scanners[0]}" 'git commit -am "add a credential"')"
+[ -z "$OUT" ] && ok "a secret inside an encrypted file isn't refused" || no "encrypted secret refused: $OUT"
+git -C "$SR" checkout -q -- docs/creds.enc
 touch "$SR/.claude/.verification-warn"; printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
 OUT="$(run_sk "${scanners[0]}" 'git commit -am "x"')"
 ! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn downgrades the secrets check to a warning" || no "secrets warn mode: $OUT"
