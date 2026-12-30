@@ -28,8 +28,9 @@ not wait to be asked and do not require a /command:
                       calling a code path live or sizing its cost, when concluding code is
                       wrong/dead or planning on how an external system behaves, when following
                       existing code as the pattern, when planning/delegating or adding
-                      anything beyond the ask, or when writing security-sensitive code (input,
-                      who may do what, queries/commands/paths/HTML, secrets)
+                      anything beyond the ask, when guiding while the engineer leads, or when
+                      writing security-sensitive code (input, who may do what,
+                      queries/commands/paths/HTML, secrets)
   • product-manager → when deciding what to work on next, triaging a backlog/board, or routing
                       ready work to an engineer
   • story-writer    → when creating or refining a work item / ticket / story before implementation

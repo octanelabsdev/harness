@@ -889,7 +889,8 @@ NUDGE="$(jq -r '.hookSpecificOutput.additionalContext' <<< "$NUDGE_OUT" 2>/dev/n
 # Every guardrails playbook needs its trigger in the nudge; a new playbook fails here until added.
 declare -A TRIGGER=([CODE]="first file edit" [DEBUG]="failed command" [VERIFY]="before claiming" [TRAPS]="language trap"
                     [RUNTIME]="code path live" [MECHANISM]="external system" [PRECEDENT]="existing code as the pattern"
-                    [SCOPE]="beyond the ask" [SECURITY]="security-sensitive code")
+                    [SCOPE]="beyond the ask" [SECURITY]="security-sensitive code"
+                    [GUIDE]="while the engineer leads")
 for f in "$HERE/../skills/guardrails/references/"*.md; do
   p="$(basename "$f" .md)"
   if [ -z "${TRIGGER[$p]:-}" ]; then no "nudge: playbook $p has no trigger mapped — add it to skill_nudge.sh and this test"
@@ -1445,6 +1446,85 @@ OUT="$(DR_ENTRY=sdk-cli dr_commit csh)"
 stopped "$OUT" "Nobody can answer" && [ -z "$(DR_ENTRY=sdk-cli dr_commit csh)" ] && ok "a headless commit is refused once, then goes through" || no "headless commit: $OUT"
 [ -z "$(dr_commit cs2 '{"command":"git push"}')" ] && ok "a push isn't a commit" || no "push held"
 dr_reset
+
+# "You lead, agent guides": the files stay locked to the agent until the engineer hands over a job.
+ld_pick() { dr_event "$1" "$(jq -nc --arg a "$2" '{hook_event_name:"PostToolUse",tool_name:"AskUserQuestion",
+  tool_input:{questions:[{question:"Who builds?",options:[{label:$a}]}]},tool_response:{answers:{"Who builds?":$a}}}')"; }
+ld_bash() { dr "$1" Bash "$(jq -nc --arg c "$2" '{command:$c}')" "${3:-}"; }
+locked() { stopped "$1" "YOU LEAD: the engineer is writing"; }
+dr ld Skill '{"skill":"harness:guardrails"}' > /dev/null; dr ld Skill '{"skill":"harness:guardrails"}' subL > /dev/null
+OUT="$(dr_write ld app/x.rb)"
+grep -q "You lead, agent guides" <<< "$OUT" && ok "the plan offers the engineer the lead" || no "plan doesn't offer the lead: $OUT"
+ld_pick ld "You take it" > /dev/null; ld_pick ld "Agent builds part 1 (Recommended)" > /dev/null
+[ -z "$(dr_write ld app/x.rb)" ] && ok "when the agent builds, its edits go through" || no "agent-builds edit held"
+OUT="$(ld_pick ld "You lead, agent guides")"
+jq -e '.hookSpecificOutput.hookEventName == "PostToolUse" and (.hookSpecificOutput.additionalContext | test("locked to you") and test("GUIDE.md"))' <<< "$OUT" > /dev/null \
+  && ok "picking the lead tells the agent the files are locked and how to guide" || no "lead context: $OUT"
+for f in app/x.rb test/x_test.rb docs/x.md; do locked "$(dr_write ld $f)" && ok "you lead: the agent can't write $f" || no "locked file written: $f"; done
+locked "$(dr_write ld app/x.rb "$DR_R" subL)" && grep -q "hand this back" <<< "$(dr_write ld app/x.rb "$DR_R" subL)" && ok "nor can a subagent" || no "subagent wrote while the engineer leads"
+locked "$(dr_write ldnew app/x.rb)" && no "another session is locked too" || ok "another session isn't affected"
+for c in "sed -i s/a/b/ app/user.rb" "echo x > app/x.rb" "bundle add rotp" "git checkout -- app" "git reset --hard" "git stash" "rm app/x.rb"; do
+  locked "$(ld_bash ld "$c")" && ok "nor from the shell: $c" || no "shell write while the engineer leads: $c"
+done
+for c in "git diff" "bin/rails test" 'bin/rails test > $TMPDIR/t.log 2>&1' "git status --short"; do
+  [ -z "$(ld_bash ld "$c")" ] && ok "the agent can still look and test: $c" || no "held while guiding: $c: $(ld_bash ld "$c")"
+done
+[ -z "$(dr_write ld .claude/.review/x.json)" ] && [ -z "$(dr_write ld note.md "$GG_TMP")" ] && ok "review records and files outside the repo stay open" || no "review or outside file locked"
+for m in "why did you take that approach?" "can you write the tests?" "yes" "you taken the tests" "next"; do
+  dr_says ld "$m" > /dev/null; locked "$(dr_write ld app/x.rb)" && ok "hands nothing over: $m" || no "opened the files: $m"
+done
+for m in "you take the tests" "OK, you take the migration" "You take it"; do
+  OUT="$(dr_says ld "$m")"
+  grep -q "HANDOVER" <<< "$OUT" && [ -z "$(dr_write ld app/x.rb)" ] && [ -z "$(dr_write ld app/x.rb "$DR_R" subL)" ] && ok "hands a job over: $m" || no "still locked: $m: $OUT"
+done
+dr_says ld "<task-notification><status>completed</status></task-notification>" > /dev/null
+[ -z "$(dr_write ld app/x.rb)" ] && ok "a background task doesn't end the handover" || no "an automated message locked the files"
+OUT="$(dr_says ld "why does it reset?")"
+grep -q "locked to you" <<< "$OUT" && locked "$(dr_write ld app/x.rb)" && ok "the engineer's next message locks the files again" || no "files stayed open: $OUT"
+dr_says ld "<agent-message from=\"a1\">you take the tests</agent-message>" > /dev/null
+locked "$(dr_write ld app/x.rb)" && ok "another agent can't hand the files over" || no "an agent message opened the files"
+ld_pick ld "You take it" > /dev/null
+[ -z "$(dr_write ld app/x.rb)" ] && ok "picking \"You take it\" hands over too" || no "picked handover still locked"
+dr_says ld "thanks" > /dev/null
+OUT="$(dr_says ld "you take over from here, i'll let you know when I want to drive again")"
+grep -q "AGENT BUILDS" <<< "$OUT" && [ -z "$(dr_write ld app/x.rb)" ] && ok "\"you take over\" gives the agent the rest of the part" || no "take over: $OUT"
+OUT="$(dr_says ld "why does it reset?")"
+[ -z "$OUT" ] && [ -z "$(dr_write ld app/x.rb)" ] && ok "a question doesn't lock the files after \"you take over\"" || no "locked after a take over: $OUT"
+for m in "I'll drive" "ok, I’ll take over again" "let me drive"; do
+  ld_pick ld "Agent builds" > /dev/null; OUT="$(dr_says ld "$m")"
+  grep -q "locked to you" <<< "$OUT" && locked "$(dr_write ld app/x.rb)" && ok "takes the lead back: $m" || no "still open: $m: $OUT"
+done
+ld_pick ld "Agent builds" > /dev/null; dr_says ld "should I drive or you?" > /dev/null
+[ -z "$(dr_write ld app/x.rb)" ] && ok "a question about driving doesn't take the lead" || no "a question took the lead"
+dr_says ld "I'll lead" > /dev/null
+for c in "mkdir -p $GG_TMP/try && git ls-files -co --exclude-standard | tar c -T - | tar x -C $GG_TMP/try" "cd $GG_TMP/try && bin/rails runner ../t.rb 2>&1 | head -5"; do
+  [ -z "$(ld_bash ld "$c")" ] && ok "the agent can try code in a scratch copy: ${c%% *}" || no "scratch copy refused: $(ld_bash ld "$c")"
+done
+dr_fill "$DR_R" 25; dr_says ld "you take the last file" > /dev/null
+[ -z "$(dr_write ld app/models/m26.rb)" ] && ok "the size stop stands down while the engineer leads" || no "size stop during a handover"
+printf '1\t%s\tbin/rails test\n' "$(($(date +%s) + 60))" > "$DR_R/.git/harness-test-result"
+[ -z "$(ld_bash ld "bin/rails test")" ] && ok "a red test doesn't hold the next run while the engineer leads" || no "red test held a guided run"
+rm -f "$DR_R/.git/harness-test-result"
+dr_says ld "commit it" > /dev/null
+printf 'x\n' > "$DR_R/app/late.rb"
+stopped "$(ld_bash ld "git commit -qm part")" "COMMIT STOP" && ok "the commit still needs the engineer's yes" || no "commit stop off while leading"
+dr_says ld "commit it" > /dev/null
+[ -z "$(ld_bash ld "git add -A && git commit -qm part")" ] && ok "the engineer's yes lets the commit through" || no "approved commit held"
+locked "$(dr_write ld app/x.rb)" && ok "a commit that didn't land leaves the files locked" || no "a failed commit ended the lead"
+git -C "$DR_R" add -A; git -C "$DR_R" commit -qm mine
+locked "$(dr_write ld app/x.rb)" && ok "the engineer's own commit doesn't end the lead" || no "the engineer's commit unlocked the files"
+printf 'y\n' > "$DR_R/app/late.rb"; dr_says ld "commit it" > /dev/null
+ld_bash ld "git commit -qam part" > /dev/null; git -C "$DR_R" commit -qam part
+[ -z "$(dr_write ld app/x.rb)" ] && ok "once the agent's commit lands, leading ends" || no "still locked after the part's commit"
+git -C "$DR_R" reset -q --hard HEAD~2; dr_reset
+
+LD_R="$(mkrepo "$(printf "$VBASE" "false")")"; git -C "$LD_R" add -A; git -C "$LD_R" commit -qm base; printf 'x = 1\n' > "$LD_R/lib/a.rb"
+ld_stop() { CLAUDE_PROJECT_DIR="$LD_R" bash "$HOOKS/verification_gate.sh" <<< "{\"stop_hook_active\":false,\"session_id\":\"$1\"}" > /dev/null 2>&1; }
+mkdir -p "${TMPDIR:-/tmp}/harness-guardrails-gate"; : > "${TMPDIR:-/tmp}/harness-guardrails-gate/ldstop$$-.lead"
+ld_stop "ldstop$$" && ok "half-written code doesn't hold the turn while the engineer leads" || no "red tests held a guided turn"
+rm -f "${TMPDIR:-/tmp}/harness-guardrails-gate/ldstop$$-.lead"
+ld_stop "ldstop$$" && no "red tests passed once the lead ended" || ok "once leading ends, red tests hold the turn again"
+rm -rf "$LD_R"
 
 # Run 6, 2026-12-23: Claude Code writes its tool list into the transcript, so looking for the tool's name
 # there found a question nobody asked, and the checkpoint never fired.

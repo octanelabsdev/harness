@@ -211,9 +211,8 @@ bash_writes_outside_repo_only() {
 }
 
 # Per session and agent: `<id>` and `<id>.bash` count edit and Bash denies, `<id>.loaded` the skill load.
-marks="${TMPDIR:-/tmp}/harness-guardrails-gate"
-mkdir -p "$marks" 2>/dev/null || exit 0
-smark="$marks/$(field .session_id | tr -cd 'A-Za-z0-9_-')-"
+smark=$(harness_session_mark "$(field .session_id)")
+mkdir -p "${smark%/*}" 2>/dev/null || exit 0
 mark="$smark$(field .agent_id | tr -cd 'A-Za-z0-9_-')"
 
 # Compaction drops the loaded skill from context, so the main context has to load it again.
@@ -267,8 +266,44 @@ typed_answers() {
     | select(reduce ($labels | sort_by(-length))[] as $l ($a; split($l) | join("")) | test("[^, ]"))
     | "\($q) -> \($a)" | gsub("\\s+"; " ")' 2>/dev/null
 }
+
+# "You lead, agent guides": the engineer writes the part and the agent's edits are refused. `.lead` lasts
+# until the agent's commit of the part lands or the engineer hands the rest over ("you take over", "Agent
+# builds"). `.lead-open` is a handover of one job, and the engineer's next message ends it.
+guide_md="$(cd "$HERE/../skills/guardrails/references" 2>/dev/null && pwd)/GUIDE.md"
+if [ -s "$smark.lead-commit" ]; then
+  IFS=$'\t' read -r lead_head lead_tree < "$smark.lead-commit"
+  [ "$(git -C "$lead_tree" rev-parse -q --verify HEAD)" = "$lead_head" ] || rm -f "$smark.lead" "$smark.lead-open"
+  rm -f "$smark.lead-commit"
+fi
+lead_context() { # lead_context <hook event>
+  local state
+  if [ -n "$took_over" ]; then
+    state="AGENT BUILDS: the engineer handed you the rest of this part, and the files stay open to you until they say \"I'll drive\". Start from the code as they left it. Show the result and ask before you commit."
+    jq -nc --arg e "$1" --arg c "$state" '{hookSpecificOutput:{hookEventName:$e,additionalContext:$c}}'
+    return 0
+  fi
+  [ -e "$smark.lead" ] || return 0
+  state="YOU LEAD: the engineer is writing this part and you are guiding. The repo's files are locked to you. Follow $guide_md."
+  [ -e "$smark.lead-open" ] && state="YOU LEAD, HANDOVER: the engineer handed you a job, so you can edit until their next message. Do only that job, then list every file you touched and give the files back. Follow $guide_md."
+  jq -nc --arg e "$1" --arg c "$state" '{hookSpecificOutput:{hookEventName:$e,additionalContext:$c}}'
+}
+# Only at the start of a message or answer: "why did you take that approach?" hands nothing over.
+took_over=""
+lead_words() { # lead_words <what the engineer said or picked>
+  local start='^[[:space:]]*((ok|okay|yes|yep|sure|great|thanks|now|and|please)[,.!]?[[:space:]]+)*' end='([^[:alnum:]]|$)'
+  if grep -qiE "$start(you lead|(i'll|i’ll|i will|let me|i want to) (drive|lead|take over))$end" <<< "$1"; then
+    : > "$smark.lead"; rm -f "$smark.lead-open"
+  elif [ -e "$smark.lead" ] && grep -qiE "$start(agent builds|you take over)$end" <<< "$1"; then
+    rm -f "$smark.lead" "$smark.lead-open"; took_over=1
+  elif [ -e "$smark.lead" ] && grep -qiE "${start}you take$end" <<< "$1"; then
+    : > "$smark.lead-open"
+  fi 2>/dev/null
+}
+
 case "$(field .hook_event_name)" in
   PostToolUse)
+    [ "$tool" = AskUserQuestion ] && lead_words "$(field '(.tool_response.answers? // .tool_input.answers? // {})[] | tostring')"
     case "$tool" in
       ExitPlanMode) engineer_answered ;;
       AskUserQuestion)
@@ -283,6 +318,7 @@ case "$(field .hook_event_name)" in
           engineer_answered
         fi ;;
     esac
+    lead_context PostToolUse
     exit 0 ;;
   UserPromptSubmit)
     # Reports from other agents and background tasks arrive as prompts too, and nobody typed those.
@@ -290,6 +326,9 @@ case "$(field .hook_event_name)" in
     # A reply in chat clears the plan and size stops only while one is waiting; the request itself came
     # before them. For the commit stop every message counts, because only later changes are held.
     if [ -e "$smark.decide-wait" ] || [ -e "$smark.size-wait" ]; then engineer_answered; else record_seen; fi
+    rm -f "$smark.lead-open"
+    lead_words "$(field .prompt | head -n 1)"
+    lead_context UserPromptSubmit
     exit 0 ;;
 esac
 
@@ -309,7 +348,7 @@ esac
 num() { local v; v=$(cat "$1" 2>/dev/null); [[ "$v" =~ ^[0-9]+$ ]] && printf '%s' "$v" || printf 0; }
 cwd=$(field .cwd)
 gitdir=$(git -C "${cwd:-$repo}" rev-parse --path-format=absolute --git-dir 2>/dev/null)
-if [ -n "$gitdir" ] && IFS=$'\t' read -r red_rc red_at red_cmd 2>/dev/null < "$gitdir/harness-test-result" &&
+if [ -n "$gitdir" ] && [ ! -e "$smark.lead" ] && IFS=$'\t' read -r red_rc red_at red_cmd 2>/dev/null < "$gitdir/harness-test-result" &&
    [[ "$red_rc" =~ ^[0-9]+$ && "$red_at" =~ ^[0-9]+$ ]] && [ "$red_rc" != 0 ] &&
    [ "$red_at" -ge "$(num "$mark.since")" ] && [ "$red_at" -gt "$(num "$mark.debug")" ]; then
   log=$(harness_test_core "$red_cmd" | grep -oE '(&>>?|[0-9]*>>?)[[:space:]]*[^&[:space:];|<>][^[:space:];&|<>]*' | head -n 1 |
@@ -367,6 +406,7 @@ past_review_limit() { # past_review_limit <rel or ""> ; uses tree, sets size_sha
   [ "$(cat "$tree/.claude/.review/split-advised" 2>/dev/null)" = "$size_sha" ] && return 1
   merging "$tree" && return 1
   [ -n "$1" ] && harness_size_exempt "$1" && return 1
+  [ -e "$smark.lead" ] && return 1   # the engineer wrote it and knows its size
   read -r size_files size_lines < <(harness_diff_size "$tree")
   if [ -z "$1" ]; then
     design_command "$cmd" && size_files=$((size_files + 1))
@@ -417,6 +457,7 @@ Work out what that means for the plan, then show them the result and ask with As
 1. Choices the request leaves open: values, wording, behavior, dependencies, how data is stored, and every limit by its number (lengths, expiry times, grace periods, tries). Give your recommendation for each.
 2. Anything you would add that was not asked for, including what a harness checklist recommends.
 3. The parts, in order. A part is one working piece, with its tests, that a person can review and try. List the files in each by name and count them from that list, tests included. Aim for at most $HARNESS_REVIEW_MAX_FILES files and $HARNESS_REVIEW_MAX_LINES lines a part, not counting tests and generated files, but never cut a working piece in two to fit. A small change is one part.
+4. Who builds the part you would start with, as the go-ahead question. Start one option's label with \"Agent builds\" and another's with \"You lead, agent guides\" (the engineer writes the code in their editor and you guide). Ask again at the start of each part.
 Build only what the engineer confirms, one part at a time: build it, test it, have it reviewed, show it with any choice the plan didn't list, and commit once the engineer approves. Then start the next part.$agent_note"
   fi
   if [ "$writes" = true ] && past_review_limit "$rel"; then
@@ -451,8 +492,35 @@ commit_stop() {
 $list
 An approval given before the change doesn't cover it, and retrying is refused again. $how"
 }
+
+# Holds subagents too, and doesn't wait for the skill: the files are the engineer's until they hand over.
+lead_stop() {
+  local path writes who="Suggest it as their next step instead: the file and line, what to change and why. If they may want you to do it, offer with AskUserQuestion and an option labeled \"You take it\"."
+  [ -e "$smark.lead" ] && [ ! -e "$smark.lead-open" ] || return 0
+  case "$tool" in
+    Edit|Write|MultiEdit|NotebookEdit)
+      path=$(field .tool_input.file_path); path=${path:-$(field .tool_input.notebook_path)}
+      case "$path" in "") return 0 ;; /*) outside_repo "$path" && return 0 ;; esac
+      locate "$path" || return 0
+      case "$rel" in .claude/*) return 0 ;; esac ;;
+    Bash)
+      writes=$cmd; [ "$(harness_ship_kind "$cmd")" = commit ] && writes=$(strip_heredocs "$cmd")
+      design_command "$cmd" || bash_writes "$writes" ||
+        blank_quotes "$writes" | grep -qE 'git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?(reset|stash|clean)([[:space:]]|$)' || return 0
+      bash_writes_outside_repo_only "$cmd" && return 0 ;;
+    *) return 0 ;;
+  esac
+  [ -n "$(field .agent_id)" ] && who="You are a subagent: stop here and hand this back to the main agent."
+  deny "YOU LEAD: the engineer is writing this part, so the repo's files are locked to you. $who A message of theirs that starts with \"you take\" hands you a job too. Only trying something out in a scratch copy? Make the copy as G5 of the guide shows; cp is refused wherever it writes. How to guide: $guide_md"
+}
 cmd=$(field .tool_input.command)
 commit_stop
+lead_stop
+# Past this point the commit goes ahead; once it lands, the part is done and so is leading it.
+if [ -e "$smark.lead" ] && [ "$tool" = Bash ] && [ "$(harness_ship_kind "$cmd")" = commit ]; then
+  tree=$(git -C "$(harness_command_dir "$cmd" "${cwd:-$repo}")" rev-parse --show-toplevel 2>/dev/null) &&
+    printf '%s\t%s\n' "$(git -C "$tree" rev-parse -q --verify HEAD)" "$tree" > "$smark.lead-commit" 2>/dev/null
+fi
 
 # With the skill loaded, the first shell rewrite of a repo file is refused once. In clean-room runs the
 # agent's first write set its habit for the whole run: Edit first meant Edit throughout, a heredoc first
