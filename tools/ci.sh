@@ -16,6 +16,7 @@ run "shipped-path hygiene" bash tools/check_shipped_paths.sh
 run "load smoke (static)"  bash tools/smoke_load.sh --static-only
 run "hook behavior"        bash tools/test_hooks.sh
 run "DoR lint behavior"    bash tools/test_dor_lint.sh
+run "bug triage behavior"  bash tools/test_bug_triage.sh
 run "frontier behavior"    bash tools/test_frontier.sh
 run "assess skill specs"   bash tools/test_assess.sh
 run "installer behavior"   bash tools/test_install.sh

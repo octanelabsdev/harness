@@ -46,6 +46,11 @@ the renderer and the output folder. Never hand-write a report the renderer is me
 never run the pass against production data. Open the report when it is written, and put its path in
 your done message.
 
+**The verdict comes from the bugs, not from who caused them.** Put every bug the pass finds, old or new,
+through `ruby ${CLAUDE_PLUGIN_ROOT}/tools/bug_triage.rb <findings.yaml>` and quote its `TRIAGE:` line. `FAIL`
+means the QA verdict is fail; never override it because a bug was there before this change. An older bug
+gets its own PR, so it needn't hold up this one, but say so and let the engineer choose.
+
 No QA report tooling or config in the project? Say so, and offer to set it up. Do not skip the step
 without a word.
 
