@@ -10,7 +10,8 @@
 # Every test run (test_command or a stack.test_runners command) goes through run_tests.sh, which records
 # its exit code; a run whose exit code a later `;`, `|` or `||` step replaces is denied.
 #
-# With components.review_gate on, the blind review must also cover the tree (tools/review_verify.sh).
+# With components.review_gate on, the blind review must also cover the tree (tools/review_verify.sh), and a
+# commit with a current story needs a passing spec review (tools/spec_verify.rb).
 # On whenever verification_gate is; components.commit_gate false turns it off. The secrets check runs
 # even with verification_gate off; only commit_gate false stops it. .claude/.verification-warn
 # downgrades it to a warning.
@@ -117,7 +118,9 @@ Fix what this change added. A finding that was there before this change (check i
     refuse "$msg"
   done < <(security_scans)
 fi
-[ -n "$test_cmd" ] || finish
+kind=$(harness_ship_kind "$cmd")
+# Without a test_command there is no run to route or require, but a commit or push still needs its reviews.
+[ -n "$test_cmd" ] || [ -n "$kind" ] || finish
 
 # The agent's run goes through run_tests.sh, so it takes the same lock as the Stop gate's runs and can't
 # overlap another suite on a shared test database. updatedInput replaces the whole tool input, and
@@ -137,7 +140,7 @@ serialize_run() {
 
 # Every test run, narrow ones included, goes through run_tests.sh, which records its exit code for the
 # guardrails gate. A step after the runner that replaces the exit code would make a red run look green.
-if [ -z "$(harness_ship_kind "$cmd")" ] && runner="$(harness_test_runner_of "$repo" "$cmd")"; then
+if [ -z "$kind" ] && runner="$(harness_test_runner_of "$repo" "$cmd")"; then
   if harness_test_masked "$cmd" "$runner"; then
     msg="TEST RUN: a step after \`$runner\` (\`;\`, \`|\` or \`||\`) replaces its exit code, so a red run looks green. Run it on its own: \`$runner ... > <log> 2>&1\`, with run_in_background for a long suite, then read <log>. The real exit code then reaches you and the harness."
     if [ -f "$repo/.claude/.verification-warn" ]; then
@@ -151,7 +154,6 @@ if [ -z "$(harness_ship_kind "$cmd")" ] && runner="$(harness_test_runner_of "$re
   exit 0
 fi
 
-kind=$(harness_ship_kind "$cmd")
 [ -n "$kind" ] || exit 0
 
 key=""; untested_head=""
@@ -185,6 +187,27 @@ $rv_out
 Run the blind-review skill on the current diff, then retry."
   if [ -n "$warn" ]; then keep_warning "$msg"; else deny "$msg"; fi
 fi
+
+# Commits only. The Stop gate skips a clean tree, so nothing looks at the spec review again once the code is
+# committed; by the push, the current story may be the next one.
+if [ "$kind" = commit ] && [ -f "$repo/.claude/current-story.yaml" ] &&
+   [ "$(hcfg '.components."review_gate"' 'false')" = true ]; then
+  if ! command -v ruby >/dev/null 2>&1; then
+    warnings+="${warnings:+$'\n\n'}COMMIT GATE (advisory): spec review not checked — ruby is not on PATH."
+  else
+    src=0; sv_out="$(cd "$repo" && ruby "$HERE/../tools/spec_verify.rb" .claude/current-story.yaml 2>&1)" || src=$?
+    case "$src" in
+      0) ;;
+      2|3|4) refuse "COMMIT GATE — the spec review doesn't pass for this commit (.claude/current-story.yaml):
+$sv_out
+Missing or stale: run the blind-review skill's spec pass on the current diff, then retry. A criterion is unmet or a finding is critical: show the engineer and ask what to fix. If this commit is only one chunk of the story, ask the engineer about splitting the card, so that each chunk has a card with its own criteria. Never change the card to get past this gate without their answer." ;;
+      *) refuse "COMMIT GATE — the spec check crashed, so the review wasn't checked:
+$sv_out
+Tell the engineer, and check three things: .claude/current-story.yaml is a complete card, the reviewer's report (.claude/.review/spec.json) has the right shape (if not, run the spec pass again), and \`ruby\` runs here." ;;
+    esac
+  fi
+fi
+[ -n "$test_cmd" ] || finish
 
 has_pass "$key" && finish
 [ -n "$warn" ] && advise "COMMIT GATE (warn): no green \`$test_cmd\` run is recorded for this tree. [warn only — remove .claude/.verification-warn to enforce]"

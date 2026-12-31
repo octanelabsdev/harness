@@ -40,6 +40,20 @@ Keep **business rules** (required fields, thresholds, allowed formats, observabl
 **implementation** (class/function choices, library picks, framework syntax, method names, test code)
 into a `rejected_solutioning[]` list for traceability — not into the card body.
 
+## One SMART card per chunk of work
+A chunk is one working piece that can be demoed, reviewed and merged on its own: one card, one PR. Its card
+holds only the criteria that chunk delivers, because the commit gate wants every criterion on the current card
+met before the first commit. Build the whole card, have it reviewed, then commit it, in one commit or several. Work that needs several chunks is several cards, joined by `dependencies`;
+a card that waits on another starts once that one has merged.
+
+| SMART | On the card | Checked by |
+|---|---|---|
+| Specific | concrete rules, no vague words, `out_of_scope` stated | the lint |
+| Measurable | a given/when/then for every rule | the lint |
+| Achievable | fits a budget of S, M or L, no `open_questions` left | the lint |
+| Relevant | `operator`, `goal` and `source` say who needs it and why | the lint checks they are filled in; you check they make sense |
+| Time-bound | `budget` caps it at one build session; it is a size, not a date | the lint |
+
 ## The contract + the gate
 Fill the input contract at `${CLAUDE_PLUGIN_ROOT}/tools/story-input.schema.json` — required:
 `id, title, source, operator, goal, business_rules[], acceptance_criteria[], out_of_scope[], budget`.

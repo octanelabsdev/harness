@@ -84,18 +84,25 @@ judges whether the diff does what the card's acceptance criteria say. The code r
 to the card. The spec pass sees the criteria and nothing else of the story's framing.
 1. Spawn a fresh reviewer (a new context, not the one that did the code review). Hand it ONLY:
    - the diff (as in step 1);
-   - the card's `acceptance_criteria`, numbered from 0, as given/when/then.
+   - the card's `acceptance_criteria`, numbered from 0, as given/when/then;
+   - read access to the repo, because an earlier commit may already meet a criterion.
 
    Withhold the goal, the business rules, the conversation and the plan. Ask it to answer each criterion
-   `met` or `unmet`. A `met` names its evidence: the `file:line` in the diff that does it, or the test that
-   proves it. An `unmet` says what's missing; a criterion nothing in the diff addresses is unmet.
+   `met` or `unmet`, for the repo with the diff applied. A `met` names its evidence: the `file:line` that does
+   it, in the diff or in code already committed, or the test that proves it. Tell it to open that code, and to
+   check that the diff doesn't break it. An `unmet` says what's missing. A criterion that neither the diff nor
+   the repo meets is unmet.
 2. Tell it to end with one JSON object as its final message. The hook records it as
    `.claude/.review/spec.json`; you don't write it. The object holds:
    - `criteria[]`: one `{ index, status, evidence }` per criterion;
    - `findings[]`: diff-line findings, as in the code review;
    - `verdict`: `pass` only when every criterion is met and no finding is critical.
 3. Verify it: `ruby ${CLAUDE_PLUGIN_ROOT}/tools/spec_verify.rb .claude/current-story.yaml`. Exit 0 means
-   pass, 1 means changes requested, and 2 means stale, malformed, or a criterion left unanswered.
+   pass, 2 means missing, malformed, or a criterion left unanswered, 3 means stale, and 4 means changes
+   requested. 1 means the check itself crashed.
+
+The commit gate refuses the commit until this passes. A criterion that belongs to a later chunk of work is
+still unmet: ask the engineer about splitting the card, one card per chunk. Never drop a criterion to pass.
 
 Keep the two reports apart. Never fold spec findings into `current.json` or code findings into `spec.json`.
 A change can be well built and still miss the card, or meet the card and still be wrong code. Each report

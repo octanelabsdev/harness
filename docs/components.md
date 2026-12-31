@@ -147,13 +147,14 @@ A plain `git diff` in a Rails app can decrypt `config/credentials.yml.enc`, and 
 the reviewer's transcript. If a review before this fix covered a credentials change, replace those keys.
 
 **Spec review.** When `.claude/current-story.yaml` exists, the review layer also wants a second,
-separate report, `.claude/.review/spec.json`. A fresh blind reviewer sees only the diff and the card's
-acceptance criteria. It answers each criterion `met`, naming its evidence (a diff line or a test), or
-`unmet`. `tools/spec_verify.rb` blocks when a criterion is unmet or unanswered, when a `met` has no
+separate report, `.claude/.review/spec.json`. A fresh blind reviewer gets only the diff, the card's
+acceptance criteria and read access to the repo. It answers each criterion `met`, naming its evidence (a line in
+the diff or in code already committed, or a test), or `unmet`. So a small fix after the card's main commit isn't
+marked down for what that commit already delivered. `tools/spec_verify.rb` blocks when a criterion is unmet or unanswered, when a `met` has no
 evidence, when the verdict disagrees with the criteria, or when the report is stale. The two reports are
 never merged: one asks whether the code is right, the other whether it does what the card says. With no
 current story, only the code review is required. Without `ruby` on PATH, the spec check is skipped with
-a note.
+a note. If the check itself crashes, the gate says so and blocks. The commit gate checks this report too.
 
 The artifact also records `base`, the full sha of `HEAD` at review time. With it, the checker renders
 the current tree against `base` rather than against the uncommitted diff, so committing the reviewed
@@ -251,11 +252,19 @@ It sees only the command itself. A commit made inside a script file, another pro
 (`bash release.sh`, `python -c ...`, `git ci`) isn't recognized. When one command commits in several
 repos, only the first is checked.
 
-With `components.review_gate` on, the blind review must also cover the tree being shipped:
+With `components.review_gate` on, the blind review must also cover the tree being shipped, whether or not
+there is a `test_command`:
 `tools/review_verify.sh` has to pass, as at Stop. This is checked before the test run, so a missing,
 stale or changes-requested review is the first thing the agent hears about. A review stamped with its
 `base` stays fresh through the commit and the push, and any edit after it makes it stale. For a push, a
 review that covers HEAD counts whatever is uncommitted (`review_verify.sh --head`).
+
+**A commit with a current story also needs a passing spec review.** With `components.review_gate` on and a
+`.claude/current-story.yaml`, the commit is denied when the spec review is missing, stale or malformed, when
+the check crashes, when a criterion is unmet, or when a finding is critical. So a card holds only what one
+chunk of work delivers (see [`story-writer`](#story-writer)). Pushes aren't checked against the story: by
+then the current story may be the next one. Without `ruby` on PATH the check is skipped with a note, and
+`.claude/.verification-warn` makes the denial a warning.
 
 **A commit that adds a secret is denied**, whatever files it touches, whether or not there is a
 `test_command`, and with `verification_gate` off. Only `components.commit_gate: false` turns it off. The gate scans the lines the commit adds, plus untracked files that aren't ignored
@@ -490,6 +499,12 @@ never invent a boundary — ground every value in the source, else existing code
 open question. Strips solutioning. Runs the deterministic DoR lint
 (`ruby ${CLAUDE_PLUGIN_ROOT}/tools/dor_lint.rb <story>.yaml`) and quotes the verdict; a card is READY
 only when the lint exits 0.
+
+**One SMART card per chunk of work.** A chunk is one working piece that can be demoed, reviewed and merged
+on its own (one card, one PR), and its card holds only the criteria it delivers. The lint checks that a card is Specific (concrete
+rules, no vague words), Measurable (a given/when/then for every rule), Achievable (fits a budget, no open
+questions) and Time-bound (the S, M or L budget caps it at one session; it isn't a date). For Relevant it
+checks only that the operator, goal and source are filled in.
 
 Besides missing fields, vague words and unmapped rules, the lint makes a card NOT-READY when:
 - **it has no `budget`, or one bigger than `L`:** "split this card". A budget sizes the card to one fresh
