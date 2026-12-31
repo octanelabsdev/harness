@@ -4,6 +4,7 @@
     "skill_nudge": true,
     "context_warning": true,
     "verification_gate": true,
+    "review_gate": true,
     "pipeline_gate": false
   },
   "stack": {
@@ -13,7 +14,9 @@
       "tools",
       "lib",
       "commands",
-      "stacks"
+      "stacks",
+      "skills",
+      ".github"
     ],
     "ui_dirs": [],
     "test_dir": "tools",
