@@ -5,6 +5,9 @@
 *.bak
 *~
 
+# Blind-review reports, written per checkout by the review recorder
+.claude/.review/
+
 # Local test scratch (isolated install/config used to smoke-test the harness)
 /.test-projects/
 site/
