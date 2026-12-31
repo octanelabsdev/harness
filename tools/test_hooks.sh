@@ -655,6 +655,11 @@ LC_ALL=C run_stop "$R" false
 [ "$RC" = 2 ] && grep -q "stale" <<< "$OUT" && ok "a stale spec report still blocks with no UTF-8 locale" || no "spec stale, LC_ALL=C: expected 2, got $RC: $OUT"
 rm -rf "$R"
 
+spec_ready; write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 met)")"; : > "$R/.claude/current-story.yaml"
+stop_all "$R"
+[ "$RC" = 2 ] && grep -q "spec check crashed" <<< "$OUT" && [ -z "$MSG" ] && ok "a spec check that crashes -> blocks, not shown as a finished review" || no "spec crash: rc=$RC msg=$MSG out=$OUT"
+rm -rf "$R"
+
 # ---- review_verify.sh direct (artifact freshness + citations) ----
 echo "review_verify:"
 verify() { VOUT="$(cd "$1" && bash "$VER" 2>&1)"; }   # verify <repo> -> exit code; VOUT = its message
@@ -2262,6 +2267,57 @@ git -C "$R" commit -qam "unreviewed"
 OUT="$(ho_cg 'git push')"
 denied "$OUT" && grep -q "blind review" <<< "$OUT" && ok "a push whose HEAD has unreviewed work is denied" || no "unreviewed push allowed: $OUT"
 rm -rf "$R" "$HO_TMP"
+
+echo "commit_gate (spec review):"
+SC_TMP="$(mktemp -d "${TMPDIR:-/tmp}/harness-sctest.XXXXXX")"
+sc_cg() { # sc_cg <command> -> commit gate stdout
+  TMPDIR="$SC_TMP" CLAUDE_PROJECT_DIR="$R" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg c "$1" --arg d "$R" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+}
+sc_commit() { OUT="$(sc_cg 'git commit -am "foo"')"; }
+spec_ready; run_stop "$R" false   # the Stop gate's green run is recorded, so only the spec review is missing
+sc_commit
+denied "$OUT" && grep -q "no spec report" <<< "$OUT" && ok "a commit with a current story and no spec review is denied" || no "commit without a spec review allowed: $OUT"
+touch "$R/.claude/.verification-warn"; sc_commit; rm -f "$R/.claude/.verification-warn"
+[ -n "$OUT" ] && ! denied "$OUT" && grep -q "no spec report.*warn only" <<< "$OUT" && ok ".verification-warn makes it a warning" || no "warn mode spec review: $OUT"
+write_spec "$R" "$(spec_json changes-requested "$(crit 0 met),$(crit 1 unmet '')")"; sc_commit
+denied "$OUT" && grep -q "criterion 1 unmet" <<< "$OUT" && grep -q "splitting the card" <<< "$OUT" && ok "an unmet criterion denies the commit, names it, and says to ask about splitting the card" || no "commit with an unmet criterion allowed: $OUT"
+write_spec "$R" "$(spec_json changes-requested "$(crit 0 met),$(crit 1 met)" | jq -c '.findings=[{file:"lib/foo.rb",line:1,severity:"critical",summary:"s",failure_scenario:"f"}]')"; sc_commit
+denied "$OUT" && grep -q "1 critical finding" <<< "$OUT" && ok "a critical spec finding denies the commit" || no "commit with a critical spec finding allowed: $OUT"
+write_spec "$R" "$(spec_json pass "$(crit 0 met),$(crit 1 met)")"; sc_commit
+[ -z "$OUT" ] && ok "every criterion met -> the commit goes through" || no "commit with a passing spec review denied: $OUT"
+
+cp "$R/.claude/current-story.yaml" "$SC_TMP/card.yaml"; : > "$R/.claude/current-story.yaml"; sc_commit
+denied "$OUT" && grep -q "spec check crashed" <<< "$OUT" && ok "a spec check that crashes denies the commit and says it crashed" || no "commit after a spec check crash: $OUT"
+cp "$SC_TMP/card.yaml" "$R/.claude/current-story.yaml"
+
+mkdir "$SC_TMP/bin"; ln -s "$(command -v jq)" "$(command -v git)" "$SC_TMP/bin/"; ln -s /usr/bin/* /bin/* "$SC_TMP/bin/" 2>/dev/null; rm -f "$SC_TMP/bin/ruby"
+rm -f "$R/.claude/.review/spec.json"; OUT="$(PATH="$SC_TMP/bin" sc_cg 'git commit -am "foo"')"
+[ -n "$OUT" ] && ! denied "$OUT" && grep -q "ruby is not on PATH" <<< "$OUT" && ok "without ruby the commit goes through with a note" || no "no ruby: $OUT"
+
+BASE="$(git -C "$R" rev-parse HEAD)"; git -C "$R" add lib; git -C "$R" commit -qm "story S1"; git -C "$R" update-ref refs/remotes/origin/main "$BASE"
+OUT="$(sc_cg 'git push')"
+[ -z "$OUT" ] && ok "a push isn't checked against the current story, which may be the next one" || no "push held for a spec review: $OUT"
+git -C "$R" reset -q --soft "$BASE"; rm -f "$R/.claude/current-story.yaml"; sc_commit
+[ -z "$OUT" ] && ok "with no current story, the commit needs no spec review" || no "commit without a story denied: $OUT"
+spec_card; jq '.components.review_gate = false' "$R/.claude/harness.json" > "$SC_TMP/h.json" && cp "$SC_TMP/h.json" "$R/.claude/harness.json"; sc_commit
+[ -z "$OUT" ] && ok "with review_gate off, a current story doesn't hold the commit" || no "review_gate off still wants a spec review: $OUT"
+rm -rf "$R"
+
+# No test_command: nothing to run, but the reviews still count.
+spec_ready; rm -f "$R/.claude/current-story.yaml"
+jq '.stack.test_command = ""' "$R/.claude/harness.json" > "$SC_TMP/h.json" && cp "$SC_TMP/h.json" "$R/.claude/harness.json"
+sc_commit
+[ -z "$OUT" ] && ok "with no test_command, a reviewed commit goes through" || no "reviewed commit without a test_command denied: $OUT"
+spec_card; sc_commit
+denied "$OUT" && grep -q "no spec report" <<< "$OUT" && ok "with no test_command, a commit still needs its spec review" || no "no test_command skipped the spec review: $OUT"
+rm -f "$R/.claude/.review/current.json"; sc_commit
+denied "$OUT" && grep -q "blind review" <<< "$OUT" && ok "with no test_command, a commit still needs its code review" || no "no test_command skipped the code review: $OUT"
+BASE="$(git -C "$R" rev-parse HEAD)"; git -C "$R" add lib; git -C "$R" commit -qm "unreviewed"; git -C "$R" update-ref refs/remotes/origin/main "$BASE"
+OUT="$(sc_cg 'git push')"
+denied "$OUT" && grep -q "blind review" <<< "$OUT" && ok "with no test_command, an unreviewed push is denied" || no "no test_command skipped the review of a push: $OUT"
+[ -z "$(sc_cg 'ls')" ] && ok "with no test_command, other commands are left alone" || no "ls was gated without a test_command"
+rm -rf "$R" "$SC_TMP"
 
 # ---- implicit profile: a git repo with no harness.json ----
 echo "implicit profile:"

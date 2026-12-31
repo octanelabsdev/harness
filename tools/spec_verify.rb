@@ -8,8 +8,9 @@
 # agrees with the criteria. Stdlib only.
 #
 #   ruby spec_verify.rb <card.yaml> [spec.json]   # default .claude/.review/spec.json
-#   exit 0 = every criterion met; 1 = changes requested (a criterion unmet, or a critical finding);
-#   2 = missing, malformed, or the report doesn't answer the card; 3 = stale (edited after the review).
+#   exit 0 = every criterion met; 2 = missing, malformed, or the report doesn't answer the card;
+#   3 = stale (edited after the review); 4 = changes requested (a criterion unmet, or a critical finding).
+#   Never 1 on purpose: Ruby exits 1 on any crash, and a crash isn't a verdict.
 
 require "json"
 require "yaml"
@@ -63,4 +64,4 @@ exit 0 if expected == "pass"
 warn "spec review: changes requested"
 unmet.each { |i| warn "  - criterion #{i} unmet: then #{criteria[i]['then']}" }
 warn "  - #{critical} critical finding(s); see #{spec_path}" if critical.positive?
-exit 1
+exit 4

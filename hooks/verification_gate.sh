@@ -140,7 +140,7 @@ fi
 
 # Layer 2 (opt-in via components.review_gate) — a blind review must exist for THIS exact diff, recorded
 # from the reviewer and verified against it. review_verify.sh exits 0=pass, 1=changes-requested,
-# 2=missing/invalid, 3=stale; spec_verify.rb answers the same way for the spec pass.
+# 2=missing/invalid, 3=stale; spec_verify.rb does the same for the spec pass, with 4=changes-requested.
 #
 # A review that asks for changes ends the turn and goes to the engineer, who picks what gets fixed. The
 # agent never fixes on its own from here, so there is no review loop to cap. The commit gate refuses the
@@ -173,6 +173,10 @@ if [ "$review_gate" = "true" ]; then
       echo "VERIFICATION GATE (advisory): spec review not checked — ruby is not on PATH." >&2
     else
       rc=0; sv_out="$(ruby "$sv" .claude/current-story.yaml 2>&1)" || rc=$?
+      case "$rc" in
+        4) rc=1 ;;
+        1) rc=2; sv_out="The spec check crashed, so the review wasn't checked:"$'\n'"$sv_out" ;;
+      esac
       gate_review spec "$rc" "$sv_out"
     fi
   fi
