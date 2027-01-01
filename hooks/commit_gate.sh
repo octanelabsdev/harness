@@ -26,7 +26,31 @@ field() { printf '%s' "$input" | jq -r "$1 // empty" 2>/dev/null; }
 cmd=$(field .tool_input.command)
 cwd=$(field .cwd); cwd=${cwd:-${CLAUDE_PROJECT_DIR:-$PWD}}
 
-repo=$(git -C "$(harness_command_dir "$cmd" "$cwd")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+# A command that ships from several repos is checked once for each: this script runs again with one target.
+kind=""; state=ok
+if [ $# -eq 3 ]; then kind="$1"; state="$2"; repo="$3"
+elif [ -n "$(harness_ship_kind "$cmd")" ]; then
+  targets=$(harness_ship_targets "$cmd" "$cwd")
+  [ -n "$targets" ] || exit 0
+  if [[ "$targets" == *$'\n'* ]]; then
+    notes=""
+    while IFS=$'\t' read -r kind state repo; do
+      out=$(bash "$HERE/commit_gate.sh" "$kind" "$state" "$repo" <<< "$input")
+      [ -n "$out" ] || continue
+      if jq -e '.hookSpecificOutput.permissionDecision == "deny"' <<< "$out" >/dev/null 2>&1; then
+        [ "$state" != ok ] || out=$(jq --arg r "$repo" '.hookSpecificOutput.permissionDecisionReason += "\nThis is about the repo at \($r)."' <<< "$out")
+        printf '%s\n' "$out"; exit 0
+      fi
+      notes+="${notes:+$'\n\n'}$repo: $(jq -r '.hookSpecificOutput.additionalContext // empty' <<< "$out")"
+    done <<< "$targets"
+    [ -z "$notes" ] || jq -n --arg c "$notes" '{hookSpecificOutput:{hookEventName:"PreToolUse",additionalContext:$c}}'
+    exit 0
+  fi
+  IFS=$'\t' read -r kind state repo <<< "$targets"
+else
+  repo=$(git -C "$(harness_command_dir "$cmd" "$cwd")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+fi
+then_pushes=""; [ "$kind" = both ] && { kind=commit; then_pushes=1; }
 export CLAUDE_PROJECT_DIR="$repo"   # read that repo's harness.json, not the session's
 harness_load_cfg
 
@@ -48,6 +72,10 @@ advise() {
 }
 finish() { [ -n "$warnings" ] && advise ""; exit 0; }
 refuse() { if [ -f "$repo/.claude/.verification-warn" ]; then keep_warning "$1"; else deny "$1"; fi; }
+refuse_unreadable() { refuse "COMMIT GATE: can't tell which repo this command ships from, so nothing can be checked. The folder is in a variable or a substitution, or the command is too deeply nested to read. Retry it as a short command with the folder written out: \`cd /full/path && git commit ...\`."; }
+
+# No repo here, so no settings say whether the gate is on: ask for the folder, and that repo's own settings decide.
+[ "$state" != norepo ] || { refuse_unreadable; finish; }
 
 # A commit that adds a secret is refused, test_command or not, with the other gates off too: once
 # pushed, a secret has to be rotated, not just deleted. gitleaks scans when it is installed; otherwise a
@@ -61,26 +89,43 @@ scan_secrets() {
       sed -E 's/^-----BEGIN.*/private-key/; s/^AKIA.*/aws-access-key/; s/^(gh[pousr]_|github_pat_).*/github-token/; s/^[sr]k_live_.*/stripe-live-key/; s/^xox.*/slack-token/' | sort -u
   fi
 }
-impl_in() { local p; while IFS= read -r p; do [ -n "$p" ] && path_under "$p" impl_dirs && return 0; done; return 1; }
-dirty_impl() { git -C "$repo" status --porcelain 2>/dev/null | cut -c4- | sed 's/.* -> //' | impl_in; }
+# It reads to the end after a match: stopping early kills the git command still writing to the pipe, and under
+# pipefail that turns "yes" into "no" on a long list.
+impl_in() {
+  DIRS="$(stack_dirs impl_dirs)" LC_ALL=C awk '
+    BEGIN { n = split(ENVIRON["DIRS"], dirs, "\n") }
+    { for (i = 1; i <= n; i++) if (dirs[i] != "" && ($0 == dirs[i] || index($0, dirs[i] "/") == 1)) found = 1 }
+    END { exit !found }'
+}
+# Names are read with -z: git quotes and escapes one with an accent, a space or a quote in it otherwise, and the
+# quoted name matches no file and no impl_dirs folder.
+dirty_impl() { git -C "$repo" status --porcelain -z -uall --no-renames 2>/dev/null | tr '\0' '\n' | LC_ALL=C cut -b4- | impl_in; }
 base=$(git -C "$repo" rev-parse -q --verify HEAD) || base=4b825dc642cb6eb9a060e54bf8d69288fbee4904
-changed_files() { { git -C "$repo" diff --name-only "$base"; git -C "$repo" ls-files -o --exclude-standard; } 2>/dev/null | sort -u; }
+changed_files() {
+  { git -C "$repo" diff --name-only --no-renames -z "$base"; git -C "$repo" ls-files -o --exclude-standard -z; } 2>/dev/null |
+    tr '\0' '\n' | LC_ALL=C sort -u
+}
 secret_hits() {
-  local f
+  local f rule
   changed_files | while IFS= read -r f; do
     [ -f "$repo/$f" ] || continue
     if git -C "$repo" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
       git -C "$repo" diff --no-textconv --no-color -U0 "$base" -- "$f" | sed -n '/^+++ /d; s/^+//p'
-    else cat "$repo/$f"; fi | grep -v 'gitleaks:allow' | scan_secrets | sed "s|^|  $f: |"
+    else cat "$repo/$f"; fi | grep -v 'gitleaks:allow' | scan_secrets |
+      while IFS= read -r rule; do printf '  %s: %s\n' "$f" "$rule"; done
   done
 }
-if [ "$(harness_ship_kind "$cmd")" = commit ] && hits="$(secret_hits)" && [ -n "$hits" ]; then
+# Only what it prints counts: its exit code is that of the last file, which may have nothing to report.
+hits=""; [ "$kind" = commit ] && hits="$(secret_hits)"
+if [ -n "$hits" ]; then
   msg="COMMIT GATE — the change adds what looks like a secret:
 $hits
 Move it to an environment variable or the app's credential store and keep it out of the commit. If it was ever committed or pushed, rotate it. For a false positive such as a test fixture, add a \`gitleaks:allow\` comment on its line."
   refuse "$msg"
 fi
 [ "${commit_gate:-$(hcfg '.components."verification_gate"' 'false')}" = true ] || finish
+
+[ "$state" = ok ] || refuse_unreadable
 
 # The stack's own security scanners, on the commit that touches what they check: the code scanner when
 # implementation changes, the dependency audit when the dependency list does. A new advisory against an
@@ -107,7 +152,7 @@ security_scans() {
       if has 'go\.(mod|sum)' && command -v govulncheck >/dev/null; then echo "govulncheck ./..."; fi ;;
   esac
 }
-if [ "$(harness_ship_kind "$cmd")" = commit ]; then
+if [ "$kind" = commit ]; then
   while IFS= read -r scan; do
     [ -n "$scan" ] || continue
     src=0; scan_out="$(cd "$repo" && bash -c "$(harness_wrap_ruby "$repo" "$scan")" 2>&1)" || src=$?
@@ -118,7 +163,6 @@ Fix what this change added. A finding that was there before this change (check i
     refuse "$msg"
   done < <(security_scans)
 fi
-kind=$(harness_ship_kind "$cmd")
 # Without a test_command there is no run to route or require, but a commit or push still needs its reviews.
 [ -n "$test_cmd" ] || [ -n "$kind" ] || finish
 
@@ -156,6 +200,9 @@ fi
 
 [ -n "$kind" ] || exit 0
 
+# With no uncommitted implementation change the commit needs no test run, but a push after it also ships the
+# commits before it.
+[ -n "$then_pushes" ] && ! dirty_impl && kind=push
 key=""; untested_head=""
 if [ "$kind" = commit ]; then
   dirty_impl || finish
@@ -164,8 +211,8 @@ else
   for ref in '@{u}' origin/HEAD origin/main origin/master; do
     base=$(git -C "$repo" merge-base HEAD "$ref" 2>/dev/null) && break
   done
-  if [ -n "$base" ] && ! git -C "$repo" diff --name-only "$base" HEAD 2>/dev/null | impl_in && ! dirty_impl; then
-    exit 0
+  if [ -n "$base" ] && ! git -C "$repo" diff --name-only --no-renames -z "$base" HEAD 2>/dev/null | tr '\0' '\n' | impl_in && ! dirty_impl; then
+    finish
   fi
   # A push ships HEAD, so a pass for HEAD's own tree counts whatever is uncommitted (a hook that rewrites
   # a lockfile, say). With uncommitted implementation changes it's the only pass that counts.

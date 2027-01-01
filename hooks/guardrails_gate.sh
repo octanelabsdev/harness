@@ -152,7 +152,7 @@ strip_heredocs() {
       print
       if (index($0, "<<<")) bad = 1
       s = $0; n = 0
-      while (match(s, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_]*[\"" q "]?")) {
+      while (match(s, "<<-?[ \t]*[\"" q "]?[A-Za-z_][A-Za-z0-9_.-]*[\"" q "]?")) {
         pre = substr(s, 1, RSTART - 1); tok = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
         k = split(pre, parts, /[;&|]/); seg = parts[k]; sub(/^[ \t]+/, "", seg)
         if (seg !~ /^(cat|tee)([ \t]|$)/ || index(s, "|") || ++n > 1) bad = 1
@@ -488,18 +488,25 @@ Build only what the engineer confirms, one part at a time: build it, test it, ha
   fi
 }
 
+# This repo's worktrees that the command commits in.
+commit_trees() {
+  local kind state tree
+  harness_ship_targets "$cmd" "${cwd:-$repo}" | while IFS=$'\t' read -r kind state tree; do
+    [ "$kind" != push ] && ! outside_repo "$tree/x" && printf '%s\n' "$tree"
+  done
+}
+
 # A yes covers the code as it was when the engineer gave it. In clean-room run 7 the engineer approved two
 # fixes and their commit in one answer, so the fixes were committed before anyone had seen them.
 commit_stop() {
-  local tree changed list how
+  local tree trees=() changed list how
   [ "$tool" = Bash ] && [ "$(harness_ship_kind "$cmd")" = commit ] || return 0
-  tree=$(git -C "$(harness_command_dir "$cmd" "${cwd:-$repo}")" rev-parse --show-toplevel 2>/dev/null) || return 0
-  outside_repo "$tree/x" && return 0
-  merging "$tree" && return 0
+  while IFS= read -r tree; do merging "$tree" || trees+=("$tree"); done < <(commit_trees)
+  [ "${#trees[@]}" -gt 0 ] || return 0
   if blank_quotes "$(strip_heredocs "$cmd")" | grep -qE '(sed|perl|ruby)[[:space:]]+(-[a-zA-Z]*[[:space:]]+)*-[a-zA-Z]*i|rubocop[[:space:]].*-[aA]([[:space:]]|$)|git[[:space:]]+apply[[:space:]]'; then
     deny "COMMIT STOP: this command changes files and commits them in one step, so nobody can see the change first. Make the change on its own, show it to the engineer, then commit."
   fi
-  changed=$(impl_state "$tree" | awk -v seen="$smark.seen" 'BEGIN { while ((getline l < seen) > 0) s[l] = 1 } !($0 in s)' | cut -f3-)
+  changed=$(for tree in "${trees[@]}"; do impl_state "$tree"; done | awk -v seen="$smark.seen" 'BEGIN { while ((getline l < seen) > 0) s[l] = 1 } !($0 in s)' | cut -f3-)
   [ -n "$changed" ] || return 0
   list=$(printf '%s\n' "$changed" | head -n 10 | sed 's/^/  /')
   [ "$(printf '%s\n' "$changed" | wc -l)" -gt 10 ] && list="$list"$'\n'"  and more"
@@ -538,7 +545,8 @@ commit_stop
 lead_stop
 # Past this point the commit goes ahead; once it lands, the part is done and so is leading it.
 if [ -e "$smark.lead" ] && [ "$tool" = Bash ] && [ "$(harness_ship_kind "$cmd")" = commit ]; then
-  tree=$(git -C "$(harness_command_dir "$cmd" "${cwd:-$repo}")" rev-parse --show-toplevel 2>/dev/null) &&
+  tree=$(commit_trees | sed -n 1p)
+  [ -n "$tree" ] &&
     printf '%s\t%s\n' "$(git -C "$tree" rev-parse -q --verify HEAD)" "$tree" > "$smark.lead-commit" 2>/dev/null
 fi
 
