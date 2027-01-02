@@ -107,10 +107,11 @@ changed_files() {
 }
 secret_hits() {
   local f rule
+  # Literal, or a new `[id].md` matches a tracked `i.md`, counts as tracked, and is never read.
   changed_files | while IFS= read -r f; do
     [ -f "$repo/$f" ] || continue
-    if git -C "$repo" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
-      git -C "$repo" diff --no-textconv --no-color -U0 "$base" -- "$f" | sed -n '/^+++ /d; s/^+//p'
+    if git --literal-pathspecs -C "$repo" ls-files --error-unmatch -- "$f" >/dev/null 2>&1; then
+      git --literal-pathspecs -C "$repo" diff --text --no-ext-diff --no-textconv --no-color -U0 "$base" -- "$f" | LC_ALL=C sed -n '/^@@/,$s/^+//p'
     else cat "$repo/$f"; fi | grep -v 'gitleaks:allow' | scan_secrets |
       while IFS= read -r rule; do printf '  %s: %s\n' "$f" "$rule"; done
   done

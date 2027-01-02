@@ -253,7 +253,8 @@ even if the repo already existed. The commit stop and the secret check read comm
 asks for the folder written out in full. So is a command nested too deeply to read. With
 `.claude/.verification-warn` both are warnings, and the current repo is checked instead. When the current
 folder isn't in a repo either, there are no settings to read, so the deny applies whatever the target repo's
-settings are. `cd "$(git rev-parse --show-toplevel)"` can be read: it is the current repo.
+settings are. `cd "$(git rev-parse --show-toplevel)"` can be read: it is the current repo. `$PWD` can't, because
+inside `bash -c "cd /b && git -C $PWD commit"` it isn't the folder it looks like.
 
 **A commit and then a push in one command.** Tested code can be committed and pushed in one go. When the working
 tree has no uncommitted implementation changes, the push is checked as if it were run alone, because it also
@@ -287,7 +288,8 @@ when it is installed, and the repo's `.gitleaks.toml` if there is one. Without g
 short list: private key headers, AWS access keys, GitHub tokens, Stripe live keys and Slack tokens.
 The deny names the file and the kind of secret, never the secret itself. A line with a
 `gitleaks:allow` comment is skipped, for test fixtures. A key inside an encrypted file, such as Rails
-credentials, isn't flagged: the gate reads the file as it is committed. Removing a secret isn't blocked, but a secret
+credentials, isn't flagged: the gate reads the file as it is committed. A secret can be missed in a file that
+contains a zero byte, such as an image, a database file or UTF-16 text. Removing a secret isn't blocked, but a secret
 that was ever pushed has to be rotated as well.
 
 **A commit that fails the stack's security scanner is denied.** The gate runs a scanner only when the

@@ -2073,6 +2073,8 @@ ships 'commit /a, commit /w' 'git -C /a commit -am n && git commit -am x'
 ships 'commit /a, push /w' 'git -C /a commit -am n; git push'
 ships 'commit /a, both /b' 'cd /a && git commit -am n && cd /b && git commit -am x && git push'
 ships 'both /w' 'git push && git commit -am x && git push'
+ships 'commit ?' 'cd "$PWD" && git commit -am x'
+ships 'commit ?' 'bash -c "cd /b && git -C $PWD commit -am x"'
 ships 'commit ?' 'cd "$(git rev-parse --show-toplevel)-wt" && git commit -am x'
 ships 'commit ?' 'cd "$(git rev-parse --show-toplevel) copy" && git commit -am x'
 ships 'commit ?' 'cd "$(git rev-parse --show-toplevel)"-wt && git commit -am x'
@@ -2200,13 +2202,35 @@ for p in "${scanners[@]}"; do
   OUT="$(run_sk "$p" 'git add -A && git commit -m "add key"')"
   denied "$OUT" && grep -q "deploy.pem" <<< "$OUT" && ok "($via) a new untracked file holding a private key is refused" || no "($via) untracked key: $OUT"
   rm -f "$SR/deploy.pem"
-  for f in 'café.md' 'a|b & c.md'; do
+  for f in 'café.md' 'a|b & c.md' '[ab].md' 'a*.md' '?.md'; do  # docs/a.md is tracked
     printf 'token = "%s"\n' "$token" > "$SR/docs/$f"
     OUT="$(run_sk "$p" 'git add -A && git commit -m "docs"')"
     denied "$OUT" && jq -r '.hookSpecificOutput.permissionDecisionReason' <<< "$OUT" | grep -qF "docs/$f:" &&
       ok "($via) a token in \"$f\" is refused" || no "($via) token in \"$f\": $OUT"
     rm -f "$SR/docs/$f"
   done
+  printf 'token = "%s"\n' "$token" > "$SR/:docs"
+  OUT="$(run_sk "$p" 'git add -A && git commit -m "docs"')"
+  denied "$OUT" && grep -q '  :docs: ' <<< "$OUT" && ok "($via) a token in a root file named :docs is refused" || no "($via) token in :docs: $OUT"
+  rm -f "$SR/:docs"
+  printf '++ token = "%s"\n' "$token" >> "$SR/docs/a.md"
+  OUT="$(run_sk "$p" 'git commit -am "docs"')"
+  denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ok "($via) a token on a line starting with ++ is refused" || no "($via) token after ++: $OUT"
+  git -C "$SR" checkout -q -- docs/a.md
+  printf '\200\ntoken = "%s"\n' "$token" >> "$SR/docs/a.md"
+  OUT="$(LC_ALL=en_US.UTF-8 run_sk "$p" 'git commit -am "docs"')"
+  denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ok "($via) a token after a line that isn't valid UTF-8 is refused" || no "($via) token missed after invalid UTF-8: $OUT"
+  git -C "$SR" checkout -q -- docs/a.md
+  printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"; git -C "$SR" config diff.external true
+  OUT="$(run_sk "$p" 'git commit -am "docs"')"
+  denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ok "($via) a token is refused when git uses an external diff tool" || no "($via) token missed with diff.external: $OUT"
+  git -C "$SR" config --unset diff.external
+  for attr in -diff binary; do
+    echo "docs/a.md $attr" > "$SR/.gitattributes"
+    OUT="$(run_sk "$p" 'git commit -am "docs"')"
+    denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ok "($via) a token is refused in a file marked $attr" || no "($via) token missed in a file marked $attr: $OUT"
+  done
+  rm -f "$SR/.gitattributes"; git -C "$SR" checkout -q -- docs/a.md
   printf 'one\ntwo\n' > "$SR/docs/y.md"; git -C "$SR" add docs/y.md; git -C "$SR" commit -qm y
   printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
   for last in clean empty shortened; do
