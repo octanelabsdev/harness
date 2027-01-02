@@ -1534,6 +1534,10 @@ git -C "$DR_R" reset -q --hard
 DR_W2="$DR_R/.claude/worktrees/cs"; git -C "$DR_R" worktree add -q "$DR_W2"; mkdir -p "$DR_W2/app"; printf 'x\n' > "$DR_W2/app/w.rb"
 stopped "$(dr_commit cs "$(jq -nc --arg d "$DR_W2" '{command:"git -C \($d) commit -am x"}')")" "app/w.rb" \
   && ok "a commit in another worktree is checked against that worktree" || no "worktree commit not held"
+DR_N="$(mkrepo '{}')"
+stopped "$(dr_commit cs "$(jq -nc --arg n "$DR_N" --arg d "$DR_W2" '{command:"git -C \($n) commit -am n && git -C \($d) commit -am x"}')")" "app/w.rb" \
+  && ok "a commit in another repo first doesn't hide it" || no "worktree commit hidden behind another repo's"
+rm -rf "$DR_N"
 dr_answer cs
 [ -z "$(dr_commit cs "$commit" "" "$DR_W2")" ] && ok "an answer covers the code in every worktree" || no "worktree commit held after the answer"
 git -C "$DR_R" worktree remove --force "$DR_W2"
@@ -2043,9 +2047,10 @@ for c in "${OTHER_SPELLINGS[@]}"; do
 done
 git -C "$R" checkout -q -- lib/a.rb
 
-ships() { # ships <"kind dir" or ""> <command>: what the command ships and from where, run in /w
-  local k got; k="$(. "$HOOKS/_harness_lib.sh"; harness_ship_kind "$2")"
-  got="${k:+$k $(. "$HOOKS/_harness_lib.sh"; harness_command_dir "$2" /w)}"
+ships() { # ships <"kind dir, kind dir" or ""> <command>: what it ships and from where, run in /w; "?" can't be read
+  local got; got="$(. "$HOOKS/_harness_lib.sh"
+    git() { printf '%s\n' "${2%/.}"; }   # every directory is the top of its own repo
+    harness_ship_targets "$2" /w | awk -F'\t' '{ printf "%s%s %s", (NR > 1 ? ", " : ""), $1, ($2 == "ok" ? $3 : "?") }')"
   [ "$got" = "$1" ] && ok "ships [${1:-nothing}]: ${2//$'\n'/\\n}" || no "ships: want [$1], got [$got]: ${2//$'\n'/\\n}"
 }
 ships 'commit /w' "sh -lc 'git commit -am x'"
@@ -2057,7 +2062,30 @@ ships 'commit /a' 'bash -c "cd /a && git commit -am x"'
 ships 'commit /w/sub' 'make && cd sub && git commit -am x'
 ships 'commit /w' '(cd /a && make); git commit -am x'
 ships "commit $HOME/p" 'cd "$HOME/p" && git commit -am x'
-ships 'commit /w' 'git -C "$D" commit -am x'
+ships "commit $HOME/p" 'git -C ${HOME}/p commit -am x'
+ships 'commit ?' 'cd "$HOME_WT" && git commit -am x'
+ships 'commit ?' 'git -C "$D" commit -am x'
+ships 'commit ?' 'cd "$(cat where)" && git commit -am x'
+ships 'commit /w' 'cd "$(git rev-parse --show-toplevel)" && git commit -am x'
+ships 'commit /w' 'pushd /a >/dev/null && make; popd >/dev/null; git commit -am x'
+ships 'commit /w' 'cd /a && make && cd - && git commit -am x'
+ships 'commit /a, commit /w' 'git -C /a commit -am n && git commit -am x'
+ships 'commit /a, push /w' 'git -C /a commit -am n; git push'
+ships 'commit /a, both /b' 'cd /a && git commit -am n && cd /b && git commit -am x && git push'
+ships 'both /w' 'git push && git commit -am x && git push'
+ships 'commit ?' 'cd "$(git rev-parse --show-toplevel)-wt" && git commit -am x'
+ships 'commit ?' 'cd "$(git rev-parse --show-toplevel) copy" && git commit -am x'
+ships 'commit ?' 'cd "$(git rev-parse --show-toplevel)"-wt && git commit -am x'
+ships 'commit ?' 'git -C $(git rev-parse --show-toplevel)/../b commit -am x'
+ships 'commit ?' 'git init -q /tmp/z; git -C "$W" commit -am x'
+ships 'commit ?' 'cd "$(mktemp -d)" && git init -q && cd "$(cat where)" && git commit -am x'
+ships 'commit ?' 'git clone -q url "$T" && cd "$T/../b" && git commit -am x'
+ships '' 'cd "$(mktemp -d)" && git init -q -b main . && git commit -qm x'
+ships '' 'git clone -q --depth 1 url "$T/c" && cd "$T/c/" && git commit -qm x'
+ships '' 'git init -q "$T" && git -C "$T" commit -qm x'
+ships 'commit /w' $'cat <<\'END-OF-MSG\' > /dev/null\nhi\nEND-OF-MSG\ngit commit -am x'
+ships 'commit /w' $'cat <<END.1 > /dev/null\ndon\'t\nEND.1\ngit commit -am x'
+ships 'commit /w' $'cat <<"END OF MSG" > /dev/null\ndon\'t\nEND OF MSG\ngit commit -am x'
 ships 'commit /w' $'git \\\n  commit -am x'
 ships 'commit /w' '"git" "commit" -am x'
 ships 'commit /w' 'env X=1 git -c user.name="A B" commit -am x'
@@ -2081,6 +2109,68 @@ ships '' 'git log --grep "git commit"'
 ships '' 'git stash push'
 ships '' 'rg "git commit" docs # git commit'
 ships '' $'cat > n.md <<EOF\ngit commit\nEOF'
+
+NOTES="$(mkrepo '{}')"; printf 'n\n' > "$NOTES/docs/n.md"
+mkdir "$CG_TMP/plain"
+printf 'v14\n' > "$R/lib/a.rb"
+for c in 'cd DIR | cat; git commit -am x' 'cd DIR & git commit -am x' 'cd DIR/missing || true; git commit -am x' \
+         'if false; then cd DIR; fi; git commit -am x' '[ -d /nope ] && cd DIR; git commit -am x'; do
+  denied "$(run_cg PreToolUse "${c//DIR/$CG_TMP/plain}")" && ok "naming a folder that isn't a repo doesn't skip the gate: $c" || no "gate skipped: $c"
+done
+OUT="$(run_cg PreToolUse "git -C $NOTES commit -am n && git commit -am x")"
+denied "$OUT" && grep -qF "the repo at $R" <<< "$OUT" && ok "with commits in two repos, the second is checked too, and the refusal names it" || no "second repo not checked: $OUT"
+git -C "$R" commit -qam untested
+OUT="$(run_cg PreToolUse "git -C $NOTES commit -am n && git push")"
+denied "$OUT" && ok "so is a push after a commit in another repo" || no "push after another repo's commit: $OUT"
+git -C "$R" reset -q --soft HEAD~1; git -C "$R" reset -q
+[ -z "$(run_cg PreToolUse "git -C $NOTES commit -am n")" ] && ok "a commit in another repo alone isn't held to this one's tests" || no "notes commit held"
+for c in "mkdir DIR/new && cd DIR/new && git init -q && git commit -qm x" "git clone -q url DIR/copy && cd DIR/copy && git commit -qm x" \
+         "cd DIR/gone && git clone -q https://x.test/o/r.git && cd r && git commit -qm x" \
+         'T=$(mktemp -d); cd "$T" && git init -q && git commit -qm x'; do
+  [ -z "$(run_cg PreToolUse "${c//DIR/$CG_TMP}")" ] && ok "nor is one in a repo the command creates: $c" || no "commit in a new repo held: $c"
+done
+for c in "git init -q DIR/z; cd DIR/missing; git commit -am x" "git clone -q url DIR/z || true; cd DIR/plain | true; git commit -am x"; do
+  denied "$(run_cg PreToolUse "${c//DIR/$CG_TMP}")" && ok "creating some other repo doesn't skip the gate: $c" || no "gate skipped: $c"
+done
+OUT="$(run_cg PreToolUse "git -C $NOTES commit -am n && git -C \"\$D\" commit -am x")"
+denied "$OUT" && grep -q "can't tell which repo" <<< "$OUT" && ! grep -q "about the repo at" <<< "$OUT" \
+  && ok "a folder it can't read after another repo's commit is refused without naming a repo" || no "unreadable second repo: $OUT"
+mkdir "$CG_TMP/crash"
+printf '#!/bin/bash\n[[ "$*" == *ship_command.awk* ]] && exit 139\nexec %q "$@"\n' "$(command -v awk)" > "$CG_TMP/crash/awk"; chmod +x "$CG_TMP/crash/awk"
+git -C "$R" checkout -q -- lib/a.rb
+OUT="$(PATH="$CG_TMP/crash:$PATH" run_cg PreToolUse 'git commit -am x')"
+denied "$OUT" && grep -q "can't tell which repo" <<< "$OUT" && ok "a command that crashes the reader is refused" || no "reader crash let the commit through: $OUT"
+[ -z "$(PATH="$CG_TMP/crash:$PATH" run_cg PreToolUse 'ls -la')" ] && ok "a command without git in it never reaches the reader" || no "ls refused after a reader crash"
+OUT="$(run_cg PreToolUse 'cd "$WT" && git commit -am x')"
+denied "$OUT" && grep -q "written out" <<< "$OUT" && ok "a commit from a folder in a variable is refused, asking for the folder" || no "unreadable folder: $OUT"
+norepo_cg() { # norepo_cg <command>: the session's folder isn't in a repo
+  TMPDIR="$CG_TMP" CLAUDE_PROJECT_DIR="$CG_TMP/plain" bash "$HOOKS/commit_gate.sh" <<< \
+    "$(jq -nc --arg c "$1" --arg d "$CG_TMP/plain" '{hook_event_name:"PreToolUse",tool_name:"Bash",tool_input:{command:$c},cwd:$d}')"
+}
+OUT="$(norepo_cg 'cd "$WT" && git commit -am x')"
+denied "$OUT" && grep -q "written out" <<< "$OUT" && ok "nor does it pass when the session's folder isn't a repo" || no "unreadable folder outside a repo: $OUT"
+[ -z "$(norepo_cg "git -C $NOTES commit -am n")" ] && [ -z "$(norepo_cg 'git commit -am x')" ] \
+  && ok "there, a folder that can be read is checked by its own settings" || no "readable folder held outside a repo"
+git -C "$R" update-ref refs/remotes/origin/main HEAD
+printf 'v16\n' > "$R/lib/a.rb"; git -C "$R" commit -qam untested; printf 'n\n' >> "$R/docs/notes.md"
+[ -z "$(run_cg PreToolUse 'git commit -am docs')" ] && ok "a docs commit on top of an untested commit goes through" || no "docs commit held"
+denied "$(run_cg PreToolUse 'git commit -am docs && git push')" && ok "but not with a push, which ships the untested one too" || no "an untested commit was pushed behind a docs commit"
+denied "$(run_cg PreToolUse 'git push && git -C lib commit -am docs && git push')" && ok "even when the commit is made from a subfolder, between two pushes" || no "the push after a subfolder commit wasn't checked"
+printf 'v17\n' > "$R/lib/a.rb"; agent_run 'bash t.sh' > /dev/null
+[ -z "$(run_cg PreToolUse 'git add -A && git commit -m x && git push')" ] && ok "tested code can be committed and pushed in one command" || no "tested commit and push held"
+git -C "$R" update-ref -d refs/remotes/origin/main; git -C "$R" reset -q --hard HEAD~1
+touch "$R/.claude/.verification-warn"; OUT="$(run_cg PreToolUse 'cd "$WT" && git commit -am x')"; rm "$R/.claude/.verification-warn"
+! denied "$OUT" && grep -q "warn only" <<< "$OUT" && ok ".verification-warn makes that a warning" || no "unreadable folder in warn mode: $OUT"
+for f in 'café.rb' 'two words.rb'; do
+  printf 'v1\n' > "$R/lib/$f"
+  denied "$(run_cg PreToolUse 'git add -A && git commit -m x')" && ok "an untested change to lib/$f is refused" || no "untested lib/$f committed"
+  rm "$R/lib/$f"
+done
+printf 'v15\n' > "$R/lib/a.rb"; mkdir "$R/zz"; long="$(printf 'n%.0s' {1..150})"
+(cd "$R/zz" && for i in {1..1500}; do : > "$i-$long"; done)
+denied "$(run_cg PreToolUse 'git commit -am x')" && ok "nor does a list of 1500 untracked files hide one" || no "a long file list hid the untested change"
+rm -rf "$R/zz" "$NOTES"; git -C "$R" checkout -q -- lib/a.rb
+
 cg_pre="$(jq -r '[.hooks.PreToolUse[] | select(.matcher == "Bash") | .hooks[] | select(.command | test("commit_gate")) | .timeout][0] // empty' "$HOOKS/hooks.json")"
 [ "$cg_pre" = 600 ] && ok "hooks.json routes Bash PreToolUse to the gate, with room for the security scanners" || no "commit_gate routing: pre timeout=$cg_pre"
 rm -rf "$R" "$CG_TMP"
@@ -2110,6 +2200,22 @@ for p in "${scanners[@]}"; do
   OUT="$(run_sk "$p" 'git add -A && git commit -m "add key"')"
   denied "$OUT" && grep -q "deploy.pem" <<< "$OUT" && ok "($via) a new untracked file holding a private key is refused" || no "($via) untracked key: $OUT"
   rm -f "$SR/deploy.pem"
+  for f in 'café.md' 'a|b & c.md'; do
+    printf 'token = "%s"\n' "$token" > "$SR/docs/$f"
+    OUT="$(run_sk "$p" 'git add -A && git commit -m "docs"')"
+    denied "$OUT" && jq -r '.hookSpecificOutput.permissionDecisionReason' <<< "$OUT" | grep -qF "docs/$f:" &&
+      ok "($via) a token in \"$f\" is refused" || no "($via) token in \"$f\": $OUT"
+    rm -f "$SR/docs/$f"
+  done
+  printf 'one\ntwo\n' > "$SR/docs/y.md"; git -C "$SR" add docs/y.md; git -C "$SR" commit -qm y
+  printf 'token = "%s"\n' "$token" >> "$SR/docs/a.md"
+  for last in clean empty shortened; do
+    case "$last" in clean) echo hi > "$SR/docs/z.md" ;; empty) : > "$SR/docs/z.md" ;; shortened) echo one > "$SR/docs/y.md" ;; esac
+    OUT="$(run_sk "$p" 'git add -A && git commit -m "docs"')"
+    denied "$OUT" && grep -q "docs/a.md" <<< "$OUT" && ok "($via) a token is refused when a later file is $last" || no "($via) token missed, later file $last: $OUT"
+    rm -f "$SR/docs/z.md"; git -C "$SR" checkout -q -- docs/y.md
+  done
+  git -C "$SR" checkout -q -- docs/a.md
   printf 'token = "%s" # gitleaks:allow\n' "$token" >> "$SR/docs/a.md"
   OUT="$(run_sk "$p" 'git commit -am "fixture"')"
   [ -z "$OUT" ] && ok "($via) a line marked gitleaks:allow passes" || no "($via) gitleaks:allow refused: $OUT"

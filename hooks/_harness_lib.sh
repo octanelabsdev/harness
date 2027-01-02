@@ -293,25 +293,62 @@ harness_test_masked() { # harness_test_masked <command> <runner>
 harness_unquote() { local s="$1"; case "$s" in \"*\"|\'*\') s="${s:1:${#s}-2}" ;; esac; printf '%s' "$s"; }
 harness_expand_home() {
   local s; s=$(harness_unquote "$1")
-  case "$s" in "~"|"~/"*) s="$HOME${s:1}" ;; esac
-  s="${s//\$\{HOME\}/$HOME}"; printf '%s' "${s//\$HOME/$HOME}"
+  case "$s" in
+    "~"|"~/"*) s="$HOME${s:1}" ;;
+    '$HOME'|'$HOME/'*) s="$HOME${s:5}" ;;
+    '${HOME}'*) s="$HOME${s:7}" ;;
+  esac
+  printf '%s' "$s"
 }
 
-harness_ship() { # harness_ship <command> -> "<commit|push><TAB><dir>", or nothing
+# What a command ships, as ship_command.awk prints it. A command that crashes the reader (awk runs out of
+# stack on thousands of nested parentheses) counts as a commit from a directory nobody can read.
+harness_ship() { # harness_ship <command>
   [[ "$1" == *git* || "$1" == *gh* ]] || return 0
-  printf '%s\n' "$1" | LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/ship_command.awk"
+  printf '%s\n' "$1" | LC_ALL=C awk -f "$(dirname "${BASH_SOURCE[0]}")/ship_command.awk" 2>/dev/null ||
+    printf 'commit\t-\t$\n'
 }
 
-# commit, push (git push or gh pr create), or nothing.
-harness_ship_kind() { local s; s=$(harness_ship "$1"); printf '%s' "${s%%$'\t'*}"; } # harness_ship_kind <command>
+# commit, push (git push or gh pr create), or nothing. A commit wins over a push.
+harness_ship_kind() { # harness_ship_kind <command>
+  local s; s=$(harness_ship "$1")
+  case $'\n'"$s" in *$'\ncommit\t'*) printf commit ;; *$'\npush\t'*) printf push ;; esac
+}
 
-# The directory the command acts on. For a commit or push, the one it ships from, or the shell's cwd when
-# that can't be read (`git -C "$D" commit`). For the rest, a leading `cd <dir>`, else `git -C <dir>`.
+# The repos a command commits to or pushes from, one line each: "<commit|push|both><TAB><state><TAB><top>".
+# A directory that isn't a repo, or can't be read (`git -C "$D" commit`), counts as the shell's cwd: a `cd`
+# that fails, or runs in a subshell, leaves the commit there. A repo the command itself creates is left out.
+# both is a commit and then a push; a push before the commit isn't reported.
+# state is ok, unreadable, or norepo: unreadable, and the cwd (given as top) isn't in a repo either.
+harness_ship_targets() { # harness_ship_targets <command> <cwd>
+  local cwd="$2" kind created d state top
+  harness_ship "$1" | while IFS=$'\t' read -r kind created d; do
+    d=$(harness_expand_home "$d"); state=ok
+    case "$d" in
+      *'$'*) [ "$created" = new ] && continue; d="$cwd"; state=unreadable ;;
+      /*) ;;
+      *) d="$cwd/$d" ;;
+    esac
+    if ! top=$(git -C "$d" rev-parse --show-toplevel 2>/dev/null); then
+      [ "$created" = new ] && continue
+      if ! top=$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null); then
+        [ "$state" = unreadable ] || continue
+        state=norepo; top="$cwd"
+      fi
+    fi
+    printf '%s\t%s\t%s\n' "$kind" "$state" "$top"
+  done | awk -F'\t' '
+    !($3 in kind) { order[++n] = $3; kind[$3] = $1; state[$3] = $2; next }
+    $1 == "push" && kind[$3] == "commit" { kind[$3] = "both" }
+    $1 == "commit" && kind[$3] == "push" { kind[$3] = $1 }
+    $2 != "ok" { state[$3] = $2 }
+    END { for (i = 1; i <= n; i++) print kind[order[i]] "\t" state[order[i]] "\t" order[i] }'
+}
+
+# The directory a command that ships nothing acts on: a leading `cd <dir>`, else `git -C <dir>`, else the cwd.
 harness_command_dir() { # harness_command_dir <command> <cwd>
-  local cwd="$2" d="" ship cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
+  local cwd="$2" d="" cd_re='^[[:space:]]*cd[[:space:]]+("[^"]*"|[^[:space:];&|]+)[[:space:]]*(&&|;)'
   local gc_re='git[[:space:]]+-C[[:space:]]+("[^"]*"|[^[:space:];&|]+)'
-  ship=$(harness_ship "$1")
-  if [ -n "$ship" ]; then d=$(harness_expand_home "${ship#*$'\t'}"); [[ "$d" == *'$'* ]] && d=""
-  elif [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(harness_expand_home "${BASH_REMATCH[1]}"); fi
+  if [[ "$1" =~ $cd_re ]] || [[ "$1" =~ $gc_re ]]; then d=$(harness_expand_home "${BASH_REMATCH[1]}"); fi
   case "$d" in "") printf '%s' "$cwd" ;; /*) printf '%s' "$d" ;; *) printf '%s' "$cwd/$d" ;; esac
 }

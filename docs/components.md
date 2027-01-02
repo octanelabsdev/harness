@@ -244,13 +244,27 @@ The gate reads the command the way the shell does (`hooks/ship_command.awk`), so
 matter: `/usr/bin/git commit`, `git --no-pager commit`, `bash -c "git commit"` and a `bash <<EOF` script
 are all commits, and so is a git command it can't read, such as `git $x`. A message, comment or note that
 only mentions `git commit` isn't gated, and neither is a commit or push with its own `--dry-run`. The gate
-checks the repo the command acts on, following `cd` and `git -C`. When it can't read that directory
-(`git -C "$D" commit`), it checks the current one. The commit stop and the secret check read commands the
-same way.
+checks every repo the command commits to or pushes from, following `cd`, `pushd`, `popd` and `git -C`. A
+folder that isn't a repo counts as the current one. A repo the command creates itself with `git init` or
+`git clone` isn't checked. Nor is one in a folder the gate can't read when the command runs `git init` there,
+even if the repo already existed. The commit stop and the secret check read commands the same way.
+
+**A commit or push from a folder the gate can't read is denied**, such as `cd "$WT" && git commit`. The deny
+asks for the folder written out in full. So is a command nested too deeply to read. With
+`.claude/.verification-warn` both are warnings, and the current repo is checked instead. When the current
+folder isn't in a repo either, there are no settings to read, so the deny applies whatever the target repo's
+settings are. `cd "$(git rev-parse --show-toplevel)"` can be read: it is the current repo.
+
+**A commit and then a push in one command.** Tested code can be committed and pushed in one go. When the working
+tree has no uncommitted implementation changes, the push is checked as if it were run alone, because it also
+ships the commits before it. When it has some, only the commit check runs, on the working tree. So a docs-only
+commit made beside tested but uncommitted code can push an earlier untested commit. A push written before the
+commit (`git push; git commit`) isn't checked on its own.
 
 It sees only the command itself. A commit made inside a script file, another program or a git alias
-(`bash release.sh`, `python -c ...`, `git ci`) isn't recognized. When one command commits in several
-repos, only the first is checked.
+(`bash release.sh`, `python -c ...`, `git ci`) isn't recognized, and neither are the commits `git merge`,
+`git cherry-pick` and `git revert` make. A `cd` into another repo that the shell undoes or never runs
+(`cd ../other | cat; git commit`) is still followed, so that repo is checked instead of this one.
 
 With `components.review_gate` on, the blind review must also cover the tree being shipped, whether or not
 there is a `test_command`:
